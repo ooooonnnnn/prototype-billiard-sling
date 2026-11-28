@@ -76,8 +76,20 @@ namespace BilliardSling.Tests
             }
         }
 
-        // Walls/obstacles use the Bouncy material, so the player pushing into one bounces in a small band
-        // next to it instead of resting: check the closest approach (touches, never passes), not the final position.
+        // After DriveInto: the player keeps pushing into the wall and must rest against it (no bounce jitter).
+        private IEnumerator AssertRestsAt(Vector2 contact, string wall)
+        {
+            float maxDrift = 0f, maxSpeed = 0f;
+            for (int i = 0; i < 50; i++)
+            {
+                yield return new WaitForFixedUpdate();
+                maxDrift = Mathf.Max(maxDrift, Vector2.Distance(body.position, contact));
+                maxSpeed = Mathf.Max(maxSpeed, body.linearVelocity.magnitude);
+            }
+            Assert.Less(maxDrift, 0.05f, "not resting against " + wall);
+            Assert.Less(maxSpeed, 0.05f, "jittering against " + wall);
+        }
+
         [UnityTest]
         public IEnumerator PlayerStopsAtEveryWall()
         {
@@ -90,21 +102,25 @@ namespace BilliardSling.Tests
             yield return DriveInto(Vector2.zero, new Vector2(30f, 0f), 150, p => maxX = Mathf.Max(maxX, p.x));
             Assert.LessOrEqual(maxX, inX + Tolerance, "passed through right wall");
             Assert.AreEqual(inX, maxX, 0.05f, "did not reach right wall");
+            yield return AssertRestsAt(new Vector2(inX, 0f), "right wall");
 
             float minX = float.MaxValue;
             yield return DriveInto(Vector2.zero, new Vector2(-30f, 0f), 150, p => minX = Mathf.Min(minX, p.x));
             Assert.GreaterOrEqual(minX, inXl - Tolerance, "passed through left wall");
             Assert.AreEqual(inXl, minX, 0.05f, "did not reach left wall");
+            yield return AssertRestsAt(new Vector2(inXl, 0f), "left wall");
 
             float maxY = float.MinValue;
             yield return DriveInto(Vector2.zero, new Vector2(0f, 30f), 150, p => maxY = Mathf.Max(maxY, p.y));
             Assert.LessOrEqual(maxY, inY + Tolerance, "passed through top wall");
             Assert.AreEqual(inY, maxY, 0.05f, "did not reach top wall");
+            yield return AssertRestsAt(new Vector2(0f, inY), "top wall");
 
             float minY = float.MaxValue;
             yield return DriveInto(Vector2.zero, new Vector2(0f, -30f), 150, p => minY = Mathf.Min(minY, p.y));
             Assert.GreaterOrEqual(minY, inYb - Tolerance, "passed through bottom wall");
             Assert.AreEqual(inYb, minY, 0.05f, "did not reach bottom wall");
+            yield return AssertRestsAt(new Vector2(0f, inYb), "bottom wall");
         }
 
         [UnityTest]
