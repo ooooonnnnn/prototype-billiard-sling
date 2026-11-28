@@ -8,6 +8,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 
 - **Player movement** — the player (blue circle) follows the mouse cursor. Fast acceleration, low top speed, slows down on approach and settles on the cursor without jittering or orbiting.
 - **Level obstacles** — Level01 is enclosed by walls along the edges of the screen and has four static obstacles (two boxes, two circles) to bank off and take cover behind.
+- **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (grey, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
 
 ## Controls
 
@@ -23,12 +24,22 @@ Assets/
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Player/PlayerMovement.cs  cursor-following steering on the player's Rigidbody2D
+    Combat/IDamageable.cs     shared contract: anything that takes damage
+    Combat/IGrabbable.cs      shared contract: anything the tether can grab
+    Combat/Health.cs          hit points (IDamageable), Damaged / Died events
+    Combat/HealthBar.cs       world-space bar: fill quad scaled by health fraction
+    Enemy/Enemy.cs            wires the enemy parts, IGrabbable, despawn after death
+    Enemy/EnemyMovement.cs    seek + obstacle avoidance + separation on the Rigidbody2D
+    Enemy/KnockOut.cs         knock-out state, timer, grey tint, KnockedOut / Recovered events
+    Enemy/EnemySpawner.cs     spawns N enemies at random free points on level start
+    Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy") and mask helpers
   Prefabs/Player.prefab
   Prefabs/ObstacleBox.prefab     gray square, BoxCollider2D, Obstacle layer (walls + box obstacles)
   Prefabs/ObstacleCircle.prefab  gray circle, CircleCollider2D, Obstacle layer
+  Prefabs/Enemy.prefab
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
-  Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles; enemies later)
+  Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
   Tests/PlayMode/             PlayMode tests, assembly "BilliardSling.Tests.PlayMode"
   Settings/                   URP / renderer / input action assets from the template
 ```
@@ -93,6 +104,52 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 | `stopRadius` | 0.01 | Distance treated as "arrived" |
 | `worldCamera` | (empty = Camera.main) | Camera used to convert the cursor to world space |
 
+### Enemy (Enemy.prefab)
+
+- Layer `Enemy`. Root components: SpriteRenderer (Circle, red), Rigidbody2D (Dynamic, gravity scale 0, linear damping 2, Interpolate, Continuous, rotation frozen), CircleCollider2D (radius 0.5, material Bouncy so slung enemies bank off walls), Health, KnockOut, EnemyMovement, Enemy.
+- Child `HealthBar` (HealthBar component) at local (0, 0.8) with two Square sprite children: `Background` (dark, scale 1 x 0.15) and `Fill` (green, scale 1 x 0.15, drawn above the background). The fill's X scale is the health fraction and it stays anchored to the left edge. The bar never rotates. No numbers.
+- Linear damping (on the Rigidbody2D) is what makes knockback die down; turn it down for a more billiard-ball-like slide.
+- Other features hook in through C# events: `Health.Damaged(float amount)`, `Health.Died`, `KnockOut.KnockedOut`, `KnockOut.Recovered`. Damage goes through `IDamageable` (the `Health` component), grabbing through `IGrabbable` (the `Enemy` component).
+
+#### Behaviour
+
+- **Chasing** (`EnemyMovement`, FixedUpdate): finds the object tagged `Player`. Each step it picks a direction: the straight line to the player if a circle cast of `probeRadius` is clear for `lookAhead` units (or up to the player, if closer); otherwise it fans out in `angleStep` increments up to `maxAvoidAngle` on both sides, trying the side that worked last first, and takes the first clear direction (or, if none is clear, the one with the most room). It adds a separation push away from enemies within `separationRadius`. The resulting desired velocity (at most `maxSpeed`) is approached with at most `acceleration` per second, like the player. Purely local steering, no pathfinding: a deep enough dead end can trap an enemy.
+- **Health**: `TakeDamage(amount)` lowers health (never below 0) and raises `Damaged`. At 0 the enemy is dead (`Died`), and further damage is ignored.
+- **Knock-out**: a single hit with amount >= `knockOutThreshold`, or death. While knocked out the AI stops driving the body (it keeps its physics: it can be hit, pushed and slung), `CanBeGrabbed` is true and the sprite is tinted grey. A non-lethal knock-out ends after `knockOutDuration` seconds (another big hit restarts the timer): original colour back, AI resumes. Death is a permanent knock-out.
+- **Grabbed** (`OnGrabbed` .. `OnReleased`): the AI does not drive the body and the knock-out timer is paused; it resumes from where it stopped on release. `CanBeGrabbed` is virtual so enemy subtypes can be grabbable without being knocked out.
+- **Despawn**: the enemy GameObject is destroyed `despawnDelay` seconds after death.
+
+#### Spawning (EnemySpawner, object `EnemySpawner` in Level01)
+
+On level start it spawns `count` enemy prefabs, each at a random point in the rectangle `areaCenter` / `areaSize`. A point is rejected if a circle of `clearanceRadius` there overlaps a collider on `blockingMask` (obstacles, walls and already spawned enemies) or if it is closer than `minPlayerDistance` to the player. Each enemy gets `maxAttemptsPerEnemy` tries; if all fail it is skipped with a console warning. No waves, no respawning.
+
+#### Tunable values (defaults)
+
+| Component | Field | Default | Meaning |
+|---|---|---|---|
+| Health | `maxHealth` | 100 | Health at spawn |
+| KnockOut | `knockOutThreshold` | 30 | Single-hit damage that knocks out |
+| KnockOut | `knockOutDuration` | 2 | Seconds a non-lethal knock-out lasts |
+| KnockOut | `knockedOutColor` | grey (0.5, 0.5, 0.5) | Tint while knocked out |
+| Enemy | `despawnDelay` | 3 | Seconds from death to removal |
+| EnemyMovement | `maxSpeed` | 3 | Top steering speed, units/s |
+| EnemyMovement | `acceleration` | 20 | Max velocity change, units/s² |
+| EnemyMovement | `lookAhead` | 1.5 | How far ahead a direction must be clear |
+| EnemyMovement | `probeRadius` | 0.45 | Radius of the avoidance circle cast |
+| EnemyMovement | `angleStep` | 20 | Degrees between tried directions |
+| EnemyMovement | `maxAvoidAngle` | 160 | Largest deviation tried, degrees |
+| EnemyMovement | `avoidMask` | Obstacle, Enemy | Layers steered around (Nothing = these) |
+| EnemyMovement | `separationRadius` | 1.2 | Range of the push away from other enemies |
+| EnemyMovement | `separationWeight` | 1 | Strength of that push relative to seeking |
+| EnemyMovement | `enemyMask` | Enemy | Layers counted for separation (Nothing = this) |
+| Rigidbody2D | `linearDamping` | 2 | How fast knockback / sling motion decays |
+| EnemySpawner | `count` | 5 | Enemies spawned |
+| EnemySpawner | `areaCenter` / `areaSize` | (0, 0) / (15, 8) | Spawn rectangle (enemy centers) |
+| EnemySpawner | `clearanceRadius` | 0.6 | Free radius required at a spawn point |
+| EnemySpawner | `minPlayerDistance` | 3 | Minimum distance from the player |
+| EnemySpawner | `maxAttemptsPerEnemy` | 30 | Random tries per enemy |
+| EnemySpawner | `blockingMask` | Obstacle, Enemy | Layers a spawn point must not overlap (Nothing = these) |
+
 ## Tests
 
 PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > PlayMode).
@@ -108,3 +165,13 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - the walls' outer edges match the camera view at 16:9, and every collider under `Level` is on the Obstacle layer, static, inside the view and clear of the spawn;
 - the player driven into each of the four walls reaches it, never passes it, and then rests against it (no drift, near-zero velocity);
 - the player driven into a box and a circle obstacle reaches it and never enters it.
+
+`EnemyTests.cs` (needs the `Obstacle` and `Enemy` layers):
+
+- damage lowers health and the health bar fill;
+- a hit at the knock-out threshold knocks out (grey, grabbable, AI off), smaller hits don't;
+- a knock-out ends after its duration (colour and AI back);
+- death is a permanent knock-out, ignores further damage, and the enemy is removed after the despawn delay;
+- no recovery while grabbed; recovery after release once the remaining time has passed;
+- the enemy reaches the player around an obstacle placed between them, never above max speed;
+- the spawner places N enemies inside its area, clear of obstacles, of each other and of the player.
