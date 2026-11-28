@@ -8,7 +8,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 
 - **Player movement** — the player (blue circle) follows the mouse cursor. Fast acceleration, low top speed, slows down on approach and settles on the cursor without jittering or orbiting.
 - **Level obstacles** — Level01 is enclosed by walls along the edges of the screen and has four static obstacles (two boxes, two circles) to bank off and take cover behind.
-- **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (grey, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
+- **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (dark blue, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
 
 ## Controls
 
@@ -30,7 +30,7 @@ Assets/
     Combat/HealthBar.cs       world-space bar: fill quad scaled by health fraction
     Enemy/Enemy.cs            wires the enemy parts, IGrabbable, despawn after death
     Enemy/EnemyMovement.cs    seek + obstacle avoidance + separation on the Rigidbody2D
-    Enemy/KnockOut.cs         knock-out state, timer, grey tint, KnockedOut / Recovered events
+    Enemy/KnockOut.cs         knock-out state, timer, dark blue tint, KnockedOut / Recovered events
     Enemy/EnemySpawner.cs     spawns N enemies at random free points on level start
     Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy") and mask helpers
   Prefabs/Player.prefab
@@ -116,7 +116,7 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 
 - **Chasing** (`EnemyMovement`, FixedUpdate): finds the object tagged `Player`. Each step it picks a direction: the straight line to the player if a circle cast of `probeRadius` is clear for `lookAhead` units (or up to the player, if closer); otherwise it fans out in `angleStep` increments up to `maxAvoidAngle` on both sides, trying the side that worked last first, and takes the first clear direction (or, if none is clear, the one with the most room). It adds a separation push away from enemies within `separationRadius`. The resulting desired velocity (at most `maxSpeed`) is approached with at most `acceleration` per second, like the player. Purely local steering, no pathfinding: a deep enough dead end can trap an enemy.
 - **Health**: `TakeDamage(amount)` lowers health (never below 0) and raises `Damaged`. At 0 the enemy is dead (`Died`), and further damage is ignored.
-- **Knock-out**: a single hit with amount >= `knockOutThreshold`, or death. While knocked out the AI stops driving the body (it keeps its physics: it can be hit, pushed and slung), `CanBeGrabbed` is true and the sprite is tinted grey. A non-lethal knock-out ends after `knockOutDuration` seconds (another big hit restarts the timer): original colour back, AI resumes. Death is a permanent knock-out.
+- **Knock-out**: a single hit with amount >= `knockOutThreshold`, or death. While knocked out the AI stops driving the body (it keeps its physics: it can be hit, pushed and slung), `CanBeGrabbed` is true and the sprite is tinted dark blue (distinct from the grey obstacles and the background). A non-lethal knock-out ends after `knockOutDuration` seconds (another big hit restarts the timer): original colour back, AI resumes. Death is a permanent knock-out.
 - **Grabbed** (`OnGrabbed` .. `OnReleased`): the AI does not drive the body and the knock-out timer is paused; it resumes from where it stopped on release. `CanBeGrabbed` is virtual so enemy subtypes can be grabbable without being knocked out.
 - **Despawn**: the enemy GameObject is destroyed `despawnDelay` seconds after death.
 
@@ -133,7 +133,7 @@ In Level01 the default 15 x 8 rectangle (centers within ±7.5 x ±4) sits inside
 | Health | `maxHealth` | 100 | Health at spawn |
 | KnockOut | `knockOutThreshold` | 30 | Single-hit damage that knocks out |
 | KnockOut | `knockOutDuration` | 2 | Seconds a non-lethal knock-out lasts |
-| KnockOut | `knockedOutColor` | grey (0.5, 0.5, 0.5) | Tint while knocked out |
+| KnockOut | `knockedOutColor` | dark blue (0.08, 0.1, 0.35) | Tint while knocked out |
 | Enemy | `despawnDelay` | 3 | Seconds from death to removal |
 | EnemyMovement | `maxSpeed` | 3 | Top steering speed, units/s |
 | EnemyMovement | `acceleration` | 20 | Max velocity change, units/s² |
@@ -172,7 +172,7 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 `EnemyTests.cs` (needs the `Obstacle` and `Enemy` layers):
 
 - damage lowers health and the health bar fill;
-- a hit at the knock-out threshold knocks out (grey, grabbable, AI off), smaller hits don't;
+- a hit at the knock-out threshold knocks out (dark blue tint, grabbable, AI off), smaller hits don't;
 - a knock-out ends after its duration (colour and AI back);
 - death is a permanent knock-out, ignores further damage, and the enemy is removed after the despawn delay;
 - no recovery while grabbed; recovery after release once the remaining time has passed;

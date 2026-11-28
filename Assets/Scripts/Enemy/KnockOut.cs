@@ -6,7 +6,7 @@ namespace BilliardSling
     /// <summary>
     /// Knock-out state. A single hit of at least <see cref="KnockOutThreshold"/> knocks out for
     /// <see cref="KnockOutDuration"/> seconds; death knocks out permanently. While knocked out the
-    /// sprite is tinted grey. The recovery timer can be paused (e.g. while grabbed) and resumes
+    /// sprite is tinted dark blue. The recovery timer can be paused (e.g. while grabbed) and resumes
     /// where it left off.
     /// </summary>
     [RequireComponent(typeof(Health))]
@@ -19,7 +19,7 @@ namespace BilliardSling
         [SerializeField, Min(0f)] private float knockOutDuration = 2f;
 
         [Tooltip("Sprite tint while knocked out.")]
-        [SerializeField] private Color knockedOutColor = new Color(0.5f, 0.5f, 0.5f, 1f);
+        [SerializeField] private Color knockedOutColor = new Color(0.08f, 0.1f, 0.35f, 1f);
 
         [Tooltip("Sprite to tint. Defaults to the SpriteRenderer on this object.")]
         [SerializeField] private SpriteRenderer spriteRenderer;

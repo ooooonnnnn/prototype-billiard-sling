@@ -281,7 +281,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: BilliardSling::BilliardSling.KnockOut
   knockOutThreshold: 30
   knockOutDuration: 2
-  knockedOutColor: {r: 0.5, g: 0.5, b: 0.5, a: 1}
+  knockedOutColor: {r: 0.08, g: 0.1, b: 0.35, a: 1}
   spriteRenderer: {fileID: 0}
 --- !u!114 &2803560112675120507
 MonoBehaviour:
