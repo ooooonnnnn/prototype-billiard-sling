@@ -9,6 +9,9 @@ namespace BilliardSling.Tests
     public class PlayerQuickHitTests
     {
         private const float Tolerance = 1e-2f;
+
+        // Far away from anything a previously loaded scene (Level01: player, walls, enemies) may contain.
+        private static readonly Vector2 Origin = new Vector2(1000f, 1000f);
         private readonly List<Object> spawned = new List<Object>();
 
         [TearDown]
@@ -24,6 +27,7 @@ namespace BilliardSling.Tests
         {
             var player = new GameObject("TestPlayer");
             spawned.Add(player);
+            player.transform.position = Origin;
             var body = player.AddComponent<Rigidbody2D>();
             body.gravityScale = 0f;
             body.bodyType = RigidbodyType2D.Kinematic; // stays put; only the hit is under test
@@ -32,11 +36,12 @@ namespace BilliardSling.Tests
             return hit;
         }
 
-        private TestDamageable CreateTarget(Vector2 position, bool kinematic = false)
+        /// <param name="offset">Position relative to the test player.</param>
+        private TestDamageable CreateTarget(Vector2 offset, bool kinematic = false)
         {
             var go = new GameObject("TestTarget");
             spawned.Add(go);
-            go.transform.position = position;
+            go.transform.position = Origin + offset;
             var body = go.AddComponent<Rigidbody2D>();
             body.gravityScale = 0f;
             if (kinematic)
