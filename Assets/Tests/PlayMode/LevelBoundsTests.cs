@@ -20,6 +20,12 @@ namespace BilliardSling.Tests
         public IEnumerator LoadLevel()
         {
             yield return SceneManager.LoadSceneAsync("Level01", LoadSceneMode.Single);
+            // These tests are about level geometry only: keep enemies out so they can't push the player.
+            var spawner = Object.FindAnyObjectByType<EnemySpawner>();
+            if (spawner != null)
+                spawner.gameObject.SetActive(false);
+            foreach (var enemy in Object.FindObjectsByType<Enemy>())
+                Object.Destroy(enemy.gameObject);
             movement = GameObject.FindWithTag("Player").GetComponent<PlayerMovement>();
             body = movement.GetComponent<Rigidbody2D>();
             movement.SetTargetOverride(body.position);
