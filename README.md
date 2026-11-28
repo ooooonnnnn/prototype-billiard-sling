@@ -7,6 +7,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 ## Features
 
 - **Player movement** — the player (blue circle) follows the mouse cursor. Fast acceleration, low top speed, slows down on approach and settles on the cursor without jittering or orbiting.
+- **Level obstacles** — Level01 is enclosed by walls along the edges of the screen and has four static obstacles (two boxes, two circles) to bank off and take cover behind.
 
 ## Controls
 
@@ -23,7 +24,10 @@ Assets/
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Player/PlayerMovement.cs  cursor-following steering on the player's Rigidbody2D
   Prefabs/Player.prefab
+  Prefabs/ObstacleBox.prefab     gray square, BoxCollider2D, Obstacle layer (walls + box obstacles)
+  Prefabs/ObstacleCircle.prefab  gray circle, CircleCollider2D, Obstacle layer
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
+  Sprites/Square.png          white square, same size/PPU as Circle.png
   Tests/PlayMode/             PlayMode tests, assembly "BilliardSling.Tests.PlayMode"
   Settings/                   URP / renderer / input action assets from the template
 ```
@@ -33,6 +37,25 @@ Assets/
 - **Main Camera** — orthographic, size 5, at (0, 0, -10). Never moves. Visible area is 10 units tall (about 17.8 x 10 at 16:9).
 - **Global Light 2D** — from the template.
 - **Player** — prefab instance at the origin.
+- **Level** — parent of all walls and obstacles (see below).
+
+### Level geometry (Level01)
+
+Walls and obstacles are instances of the obstacle prefabs, sized by transform scale. All are on the **`Obstacle`** layer (user layer 6) so later steering code can raycast/circlecast against them, and all are static colliders (no Rigidbody2D). They use the default physics material (no PhysicsMaterial2D).
+
+| Object | Prefab | Center | Size |
+|---|---|---|---|
+| Wall_Top | ObstacleBox | (0, 4.75) | 17.78 x 0.5 |
+| Wall_Bottom | ObstacleBox | (0, -4.75) | 17.78 x 0.5 |
+| Wall_Left | ObstacleBox | (-8.64, 0) | 0.5 x 10 |
+| Wall_Right | ObstacleBox | (8.64, 0) | 0.5 x 10 |
+| Obstacle_Box_A | ObstacleBox | (-5, 1.5) | 1.5 x 1.5 |
+| Obstacle_Box_B | ObstacleBox | (5, -1.5) | 1.5 x 1.5 |
+| Obstacle_Circle_A | ObstacleCircle | (-2.5, -2.5) | diameter 1.5 |
+| Obstacle_Circle_B | ObstacleCircle | (2.5, 2.5) | diameter 1.5 |
+
+- The walls' outer edges are exactly the camera view at **16:9** (±8.89 x ±5); the walls sit inside the view, so the playable area is ±8.39 x ±4.5. The layout is fixed: at a narrower aspect (e.g. 16:10 or Free Aspect in a narrow Game view) the side walls are partly off screen; at a wider one there is empty space outside them. Set the Game view to 16:9.
+- Obstacles are point-symmetric about the origin; nothing is within 2 units of the player spawn, and every gap (obstacle to wall, obstacle to obstacle) is wider than the player (1 unit).
 
 ### Physics
 
@@ -61,8 +84,16 @@ Assets/
 
 ## Tests
 
-PlayMode tests in `Assets/Tests/PlayMode/PlayerMovementTests.cs` (Window > General > Test Runner > PlayMode):
+PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > PlayMode).
+
+`PlayerMovementTests.cs`:
 
 - accelerates to max speed in the expected number of physics steps and never exceeds it;
 - reaches a fixed target and stays on it (no drift, near-zero velocity) for a second;
 - follows a target circling faster than the player can, never exceeding max speed, then settles when it stops.
+
+`LevelBoundsTests.cs` (loads Level01):
+
+- the walls' outer edges match the camera view at 16:9, and every collider under `Level` is on the Obstacle layer, static, inside the view and clear of the spawn;
+- the player driven into each of the four walls stops touching it and never passes it;
+- the player driven into a box and a circle obstacle stops touching it and never enters it.
