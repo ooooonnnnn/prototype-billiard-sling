@@ -183,6 +183,8 @@ In Level01 the default 15 x 8 rectangle (centers within ±7.5 x ±4) sits inside
 
 ### Tether (on the Player)
 
+Setup: Player.prefab has `Tether`, `TetherMouseInput` and a `LineRenderer` (material URP `Sprite-Unlit-Default`, width 0.05, sorting order 1, disabled until used). Enemy.prefab has `BaseEnemyThrowEffectSource` and `SlingDamage` next to its `Enemy` (IGrabbable).
+
 Scripts in `Assets/Scripts/Tether/`:
 
 - `Tether` — state machine `Idle -> Extending -> (Retracting | Attached) -> Idle`, stepped in `FixedUpdate`. Input is injected: `Press(Vector2 aimWorld)` / `Release()`.
@@ -204,7 +206,7 @@ Scripts in `Assets/Scripts/Tether/`:
 | `reelSpeed` | 30 | Speed of the tip reeling back, units/s |
 | `fastSpeedThreshold` | 8 | Above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect |
 | `damageFactor` | 1 | Damage = factor * mass * impact speed (x the throw multiplier) |
-| `tipHitMask` | Everything | Layers the tip can hit |
+| `tipHitMask` | Default, Obstacle, Enemy (prefab; script default Everything) | Layers the tip can hit (the player's own colliders are always skipped) |
 | `lineColor` | white | Tether line color |
 | `fastLineColor` | (1, 0.3, 0.2) red | Line color while the grabbed body is above the threshold |
 
