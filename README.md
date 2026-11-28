@@ -61,14 +61,16 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 ### Physics
 
 - Top-down: `Physics2D.gravity` is (0, 0) (Project Settings > Physics 2D), and bodies also use `gravityScale = 0`.
-- **Bouncy** (`Assets/Physics/Bouncy.physicsMaterial2D`) is on the walls and obstacles (via the ObstacleBox/ObstacleCircle prefabs); enemies are meant to use the same asset. The Player has no material.
+- Physics materials (`Assets/Physics/`), all values tunable in the assets:
 
-  | Field | Value | Meaning (tunable in the asset) |
-  |---|---|---|
-  | `friction` | 0 | Bodies slide along walls instead of sticking; combined with the other collider's friction by `Mean` |
-  | `bounciness` | 0.85 | Fraction of the normal speed kept when banking off; combined by `Maximum`, so anything hitting a wall/obstacle bounces at 0.85 even with no material of its own |
+  | Asset | Used by | `friction` | `bounciness` | Combine (friction / bounce) |
+  |---|---|---|---|---|
+  | `Bouncy.physicsMaterial2D` | walls and obstacles (via the ObstacleBox/ObstacleCircle prefabs); enemies later | 0 | 0.85 | Mean / Multiply |
+  | `Player.physicsMaterial2D` | Player prefab's CircleCollider2D | 0 | 0 | Mean / Multiply |
 
-  Bounces only happen above `Physics2D.bounceThreshold` (default 1 unit/s). Side effect: the player steering into a wall or obstacle doesn't rest against it but keeps bouncing in a thin band next to it (about 0.1 unit, up to ~3 units/s).
+  - Bounce is multiplied: two Bouncy bodies bank at 0.85 x 0.85 ≈ 0.72 of the normal speed; the player (bounciness 0) doesn't bounce, so it rests against walls/obstacles without jitter. Friction 0 lets bodies slide along walls instead of sticking.
+  - A collider with **no** material uses Unity's default (friction 0.4, bounciness 0, bounce combine Maximum); Maximum outranks Multiply, so such a body bounces off walls at 0.85. Give every body one of the materials above.
+  - Bounces only happen above `Physics2D.bounceThreshold` (default 1 unit/s).
 
 ### Input
 
@@ -77,7 +79,7 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 
 ### Player (Player.prefab)
 
-- Tag `Player`. Components: SpriteRenderer (Circle, light blue), Rigidbody2D (Dynamic, gravity scale 0, no damping, Interpolate, Continuous collision, rotation frozen), CircleCollider2D (radius 0.5), PlayerMovement.
+- Tag `Player`. Components: SpriteRenderer (Circle, light blue), Rigidbody2D (Dynamic, gravity scale 0, no damping, Interpolate, Continuous collision, rotation frozen), CircleCollider2D (radius 0.5, `Player` physics material), PlayerMovement.
 - `PlayerMovement` runs in `FixedUpdate`. Each step it computes a desired velocity toward the target (full `maxSpeed`, scaled down linearly inside `arrivalRadius`, zero inside `stopRadius`) and applies an impulse that moves the current velocity toward it by at most `acceleration * fixedDeltaTime`. Because the desired velocity never exceeds `maxSpeed`, the steering never pushes the player past `maxSpeed`; if something else (a collision) does, steering brings it back down at the acceleration rate.
 - Tests (and only tests) can replace the cursor target with `SetTargetOverride(Vector2?)`; `null` goes back to the cursor.
 
@@ -104,5 +106,5 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 `LevelBoundsTests.cs` (loads Level01):
 
 - the walls' outer edges match the camera view at 16:9, and every collider under `Level` is on the Obstacle layer, static, inside the view and clear of the spawn;
-- the player driven into each of the four walls reaches it and never passes it;
+- the player driven into each of the four walls reaches it, never passes it, and then rests against it (no drift, near-zero velocity);
 - the player driven into a box and a circle obstacle reaches it and never enters it.
