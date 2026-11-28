@@ -76,6 +76,8 @@ namespace BilliardSling.Tests
             }
         }
 
+        // Walls/obstacles use the Bouncy material, so the player pushing into one bounces in a small band
+        // next to it instead of resting: check the closest approach (touches, never passes), not the final position.
         [UnityTest]
         public IEnumerator PlayerStopsAtEveryWall()
         {
@@ -87,22 +89,22 @@ namespace BilliardSling.Tests
             float maxX = float.MinValue;
             yield return DriveInto(Vector2.zero, new Vector2(30f, 0f), 150, p => maxX = Mathf.Max(maxX, p.x));
             Assert.LessOrEqual(maxX, inX + Tolerance, "passed through right wall");
-            Assert.AreEqual(inX, body.position.x, 0.05f, "did not reach right wall");
+            Assert.AreEqual(inX, maxX, 0.05f, "did not reach right wall");
 
             float minX = float.MaxValue;
             yield return DriveInto(Vector2.zero, new Vector2(-30f, 0f), 150, p => minX = Mathf.Min(minX, p.x));
             Assert.GreaterOrEqual(minX, inXl - Tolerance, "passed through left wall");
-            Assert.AreEqual(inXl, body.position.x, 0.05f, "did not reach left wall");
+            Assert.AreEqual(inXl, minX, 0.05f, "did not reach left wall");
 
             float maxY = float.MinValue;
             yield return DriveInto(Vector2.zero, new Vector2(0f, 30f), 150, p => maxY = Mathf.Max(maxY, p.y));
             Assert.LessOrEqual(maxY, inY + Tolerance, "passed through top wall");
-            Assert.AreEqual(inY, body.position.y, 0.05f, "did not reach top wall");
+            Assert.AreEqual(inY, maxY, 0.05f, "did not reach top wall");
 
             float minY = float.MaxValue;
             yield return DriveInto(Vector2.zero, new Vector2(0f, -30f), 150, p => minY = Mathf.Min(minY, p.y));
             Assert.GreaterOrEqual(minY, inYb - Tolerance, "passed through bottom wall");
-            Assert.AreEqual(inYb, body.position.y, 0.05f, "did not reach bottom wall");
+            Assert.AreEqual(inYb, minY, 0.05f, "did not reach bottom wall");
         }
 
         [UnityTest]
@@ -114,7 +116,7 @@ namespace BilliardSling.Tests
             float maxY = float.MinValue;
             yield return DriveInto(new Vector2(box.center.x, stopY - 2f), box.center, 150, p => maxY = Mathf.Max(maxY, p.y));
             Assert.LessOrEqual(maxY, stopY + Tolerance, "passed into box");
-            Assert.AreEqual(stopY, body.position.y, 0.05f, "did not reach box");
+            Assert.AreEqual(stopY, maxY, 0.05f, "did not reach box");
 
             // From above into the centre of circle A.
             var circle = GameObject.Find("Level/Obstacle_Circle_A").GetComponent<CircleCollider2D>();
@@ -124,7 +126,7 @@ namespace BilliardSling.Tests
             yield return DriveInto(centre + Vector2.up * (radius + PlayerRadius + 2f), centre, 150,
                 p => minDist = Mathf.Min(minDist, Vector2.Distance(p, centre)));
             Assert.GreaterOrEqual(minDist, radius + PlayerRadius - Tolerance, "passed into circle");
-            Assert.AreEqual(radius + PlayerRadius, Vector2.Distance(body.position, centre), 0.05f, "did not reach circle");
+            Assert.AreEqual(radius + PlayerRadius, minDist, 0.05f, "did not reach circle");
         }
     }
 }
