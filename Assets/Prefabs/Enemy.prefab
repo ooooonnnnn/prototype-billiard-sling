@@ -108,6 +108,8 @@ GameObject:
   - component: {fileID: 1866210979087573042}
   - component: {fileID: 2803560112675120507}
   - component: {fileID: 2872330842159224343}
+  - component: {fileID: 6596864251638079163}
+  - component: {fileID: 8318891527515478440}
   m_Layer: 7
   m_Name: Enemy
   m_TagString: Untagged
@@ -323,6 +325,30 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.Enemy
   despawnDelay: 3
+--- !u!114 &6596864251638079163
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1899093684468711863}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eca07a90ade94d8468d1360a299d5a28, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: BilliardSling::BilliardSling.BaseEnemyThrowEffectSource
+--- !u!114 &8318891527515478440
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1899093684468711863}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7dd45c1089a484e4fac0fa1a5f03be66, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: BilliardSling::BilliardSling.SlingDamage
 --- !u!1 &2538668137835519897
 GameObject:
   m_ObjectHideFlags: 0
