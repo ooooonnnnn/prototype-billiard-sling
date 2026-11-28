@@ -49,6 +49,7 @@ Assets/
 - **Main Camera** — orthographic, size 5, at (0, 0, -10). Never moves. Visible area is 10 units tall (about 17.8 x 10 at 16:9).
 - **Global Light 2D** — from the template.
 - **Player** — prefab instance at the origin.
+- **EnemySpawner** — spawns the enemies on start (see Enemy below).
 - **Level** — parent of all walls and obstacles (see below).
 
 ### Level geometry (Level01)
@@ -76,7 +77,7 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 
   | Asset | Used by | `friction` | `bounciness` | Combine (friction / bounce) |
   |---|---|---|---|---|
-  | `Bouncy.physicsMaterial2D` | walls and obstacles (via the ObstacleBox/ObstacleCircle prefabs); enemies later | 0 | 0.85 | Mean / Multiply |
+  | `Bouncy.physicsMaterial2D` | walls and obstacles (via the ObstacleBox/ObstacleCircle prefabs), enemies (Enemy.prefab collider) | 0 | 0.85 | Mean / Multiply |
   | `Player.physicsMaterial2D` | Player prefab's CircleCollider2D | 0 | 0 | Mean / Multiply |
 
   - Bounce is multiplied: two Bouncy bodies bank at 0.85 x 0.85 ≈ 0.72 of the normal speed; the player (bounciness 0) doesn't bounce, so it rests against walls/obstacles without jitter. Friction 0 lets bodies slide along walls instead of sticking.
@@ -107,7 +108,7 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 ### Enemy (Enemy.prefab)
 
 - Layer `Enemy`. Root components: SpriteRenderer (Circle, red), Rigidbody2D (Dynamic, gravity scale 0, linear damping 2, Interpolate, Continuous, rotation frozen), CircleCollider2D (radius 0.5, material Bouncy so slung enemies bank off walls), Health, KnockOut, EnemyMovement, Enemy.
-- Child `HealthBar` (HealthBar component) at local (0, 0.8) with two Square sprite children: `Background` (dark, scale 1 x 0.15) and `Fill` (green, scale 1 x 0.15, drawn above the background). The fill's X scale is the health fraction and it stays anchored to the left edge. The bar never rotates. No numbers.
+- Child `HealthBar` (HealthBar component) at local (0, 0.8) with two Square sprite children: `Background` (dark grey, scale 1 x 0.15, sorting order 1) and `Fill` (green, scale 1 x 0.15, sorting order 2). The fill's X scale is the health fraction and it stays anchored to the left edge. The bar never rotates. No numbers.
 - Linear damping (on the Rigidbody2D) is what makes knockback die down; turn it down for a more billiard-ball-like slide.
 - Other features hook in through C# events: `Health.Damaged(float amount)`, `Health.Died`, `KnockOut.KnockedOut`, `KnockOut.Recovered`. Damage goes through `IDamageable` (the `Health` component), grabbing through `IGrabbable` (the `Enemy` component).
 
@@ -122,6 +123,8 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 #### Spawning (EnemySpawner, object `EnemySpawner` in Level01)
 
 On level start it spawns `count` enemy prefabs, each at a random point in the rectangle `areaCenter` / `areaSize`. A point is rejected if a circle of `clearanceRadius` there overlaps a collider on `blockingMask` (obstacles, walls and already spawned enemies) or if it is closer than `minPlayerDistance` to the player. Each enemy gets `maxAttemptsPerEnemy` tries; if all fail it is skipped with a console warning. No waves, no respawning.
+
+In Level01 the default 15 x 8 rectangle (centers within ±7.5 x ±4) sits inside the walls' inner edges (±8.39 x ±4.5); points whose clearance circle would touch the top or bottom wall are simply rejected.
 
 #### Tunable values (defaults)
 
@@ -160,7 +163,7 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - reaches a fixed target and stays on it (no drift, near-zero velocity) for a second;
 - follows a target circling faster than the player can, never exceeding max speed, then settles when it stops.
 
-`LevelBoundsTests.cs` (loads Level01):
+`LevelBoundsTests.cs` (loads Level01, with the EnemySpawner disabled and enemies removed so they can't push the player):
 
 - the walls' outer edges match the camera view at 16:9, and every collider under `Level` is on the Obstacle layer, static, inside the view and clear of the spawn;
 - the player driven into each of the four walls reaches it, never passes it, and then rests against it (no drift, near-zero velocity);
