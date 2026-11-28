@@ -28,6 +28,7 @@ Assets/
   Prefabs/ObstacleCircle.prefab  gray circle, CircleCollider2D, Obstacle layer
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
+  Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles; enemies later)
   Tests/PlayMode/             PlayMode tests, assembly "BilliardSling.Tests.PlayMode"
   Settings/                   URP / renderer / input action assets from the template
 ```
@@ -41,7 +42,7 @@ Assets/
 
 ### Level geometry (Level01)
 
-Walls and obstacles are instances of the obstacle prefabs, sized by transform scale. All are on the **`Obstacle`** layer (user layer 6) so later steering code can raycast/circlecast against them, and all are static colliders (no Rigidbody2D). They use the default physics material (no PhysicsMaterial2D).
+Walls and obstacles are instances of the obstacle prefabs, sized by transform scale. All are on the **`Obstacle`** layer (user layer 6) so later steering code can raycast/circlecast against them, and all are static colliders (no Rigidbody2D). Their colliders use the **Bouncy** physics material (set on both obstacle prefabs), see below.
 
 | Object | Prefab | Center | Size |
 |---|---|---|---|
@@ -60,6 +61,14 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 ### Physics
 
 - Top-down: `Physics2D.gravity` is (0, 0) (Project Settings > Physics 2D), and bodies also use `gravityScale = 0`.
+- **Bouncy** (`Assets/Physics/Bouncy.physicsMaterial2D`) is on the walls and obstacles (via the ObstacleBox/ObstacleCircle prefabs); enemies are meant to use the same asset. The Player has no material.
+
+  | Field | Value | Meaning (tunable in the asset) |
+  |---|---|---|
+  | `friction` | 0 | Bodies slide along walls instead of sticking; combined with the other collider's friction by `Mean` |
+  | `bounciness` | 0.85 | Fraction of the normal speed kept when banking off; combined by `Maximum`, so anything hitting a wall/obstacle bounces at 0.85 even with no material of its own |
+
+  Bounces only happen above `Physics2D.bounceThreshold` (default 1 unit/s). Side effect: the player steering into a wall or obstacle doesn't rest against it but keeps bouncing in a thin band next to it (about 0.1 unit, up to ~3 units/s).
 
 ### Input
 
@@ -95,5 +104,5 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 `LevelBoundsTests.cs` (loads Level01):
 
 - the walls' outer edges match the camera view at 16:9, and every collider under `Level` is on the Obstacle layer, static, inside the view and clear of the spawn;
-- the player driven into each of the four walls stops touching it and never passes it;
-- the player driven into a box and a circle obstacle stops touching it and never enters it.
+- the player driven into each of the four walls reaches it and never passes it;
+- the player driven into a box and a circle obstacle reaches it and never enters it.
