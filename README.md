@@ -9,12 +9,14 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Player movement** — the player (blue circle) follows the mouse cursor. Fast acceleration, low top speed, slows down on approach and settles on the cursor without jittering or orbiting.
 - **Level obstacles** — Level01 is enclosed by walls along the edges of the screen and has four static obstacles (two boxes, two circles) to bank off and take cover behind.
 - **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (dark blue, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
+- **Quick hit** — left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
 
 ## Controls
 
 | Input | Action |
 |---|---|
 | Mouse position | Player moves toward the point under the cursor |
+| Left mouse button | Quick hit around the player (ignored while on cooldown) |
 
 ## Project layout
 
@@ -24,6 +26,7 @@ Assets/
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Player/PlayerMovement.cs  cursor-following steering on the player's Rigidbody2D
+    Player/PlayerQuickHit.cs  left-click AoE hit: damage, knockback, white flash, cooldown
     Combat/IDamageable.cs     shared contract: anything that takes damage
     Combat/IGrabbable.cs      shared contract: anything the tether can grab
     Combat/Health.cs          hit points (IDamageable), Damaged / Died events
@@ -153,6 +156,27 @@ In Level01 the default 15 x 8 rectangle (centers within ±7.5 x ±4) sits inside
 | EnemySpawner | `maxAttemptsPerEnemy` | 30 | Random tries per enemy |
 | EnemySpawner | `blockingMask` | Obstacle, Enemy | Layers a spawn point must not overlap (Nothing = these) |
 
+### Quick hit (PlayerQuickHit, on Player.prefab)
+
+- Left mouse button (`Mouse.current.leftButton.wasPressedThisFrame`) calls `TryHit()`. If the previous hit was less than `cooldown` seconds ago nothing happens.
+- Otherwise it finds all colliders on `hitMask` (Enemy) overlapping a circle of `radius` around the player's Rigidbody2D (`Physics2D.OverlapCircle`). The player's own colliders are skipped. For each hit object, once even if it has several colliders:
+  - its Rigidbody2D gets an impulse of `knockbackImpulse` directed from the player to it;
+  - the first `IDamageable` on the collider or its parents gets `TakeDamage(damage)`.
+- The child **Flash** (SpriteRenderer, white `Circle.png`) is scaled to a diameter of `2 * radius`, shown at full alpha, faded linearly to 0 over `flashDuration` and then disabled. It is shown on every hit, even when nothing is in range.
+- Tests trigger the hit through `TryHit()` and set `HitMask` / `Flash` from code.
+
+#### Tunable values (PlayerQuickHit, on the prefab)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `radius` | 1.5 | Hit area radius around the player, units |
+| `damage` | 1 | Damage per target per hit |
+| `knockbackImpulse` | 2 | Impulse on each target's Rigidbody2D, N·s (2 u/s on a mass-1 body) |
+| `cooldown` | 0.4 | Seconds between hits |
+| `flashDuration` | 0.1 | Seconds the white flash is visible (alpha fades 1 → 0) |
+| `hitMask` | Enemy | Layers that can be hit |
+| `flash` | child "Flash" | SpriteRenderer of the white circle |
+
 ## Tests
 
 PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > PlayMode).
@@ -178,3 +202,10 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - no recovery while grabbed; recovery after release once the remaining time has passed;
 - the enemy reaches the player around an obstacle placed between them, never above max speed;
 - the spawner places N enemies inside its area, clear of obstacles, of each other and of the player.
+
+`PlayerQuickHitTests.cs` (targets are test-only `TestDamageable` objects on the Default layer):
+
+- a hit damages a target inside the radius once, not one outside it, and a target with two colliders only once;
+- the knockback pushes a target directly away from the player with the configured impulse, and does not move one outside the radius;
+- a second hit during the cooldown does nothing; one after the cooldown works;
+- the flash is hidden, shows on a hit at full alpha sized to the radius, and hides after its duration.
