@@ -9,6 +9,9 @@ namespace BilliardSling.Tests
     public class TetherTests
     {
         private const float Tolerance = 1e-3f;
+
+        // Everything is built far away from any scene content other tests may leave loaded (Level01).
+        private static readonly Vector2 Origin = new Vector2(1000f, 1000f);
         private readonly List<GameObject> created = new List<GameObject>();
 
         [TearDown]
@@ -31,7 +34,7 @@ namespace BilliardSling.Tests
         private Tether CreatePlayer(Vector2 position)
         {
             var player = Track(new GameObject("TestPlayer"));
-            player.transform.position = position;
+            player.transform.position = Origin + position;
             var body = player.AddComponent<Rigidbody2D>();
             body.gravityScale = 0f;
             body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
@@ -43,7 +46,7 @@ namespace BilliardSling.Tests
         private Rigidbody2D CreateBody(string name, Vector2 position, float mass = 1f)
         {
             var go = Track(new GameObject(name));
-            go.transform.position = position;
+            go.transform.position = Origin + position;
             var body = go.AddComponent<Rigidbody2D>();
             body.gravityScale = 0f;
             body.mass = mass;
@@ -60,11 +63,11 @@ namespace BilliardSling.Tests
             return grabbable;
         }
 
-        /// <summary>Static box collider (no rigidbody).</summary>
+        /// <summary>Static box collider (no rigidbody). Positions are relative to <see cref="Origin"/>.</summary>
         private GameObject CreateWall(Vector2 center, Vector2 size)
         {
             var go = Track(new GameObject("TestWall"));
-            go.transform.position = center;
+            go.transform.position = Origin + center;
             go.AddComponent<BoxCollider2D>().size = size;
             return go;
         }
@@ -100,7 +103,7 @@ namespace BilliardSling.Tests
             Tether tether = CreatePlayer(Vector2.zero);
             yield return new WaitForFixedUpdate();
 
-            tether.Press(new Vector2(10f, 0f));
+            tether.Press(Origin + new Vector2(10f, 0f));
             Assert.AreEqual(Tether.TetherState.Extending, tether.State);
 
             float stepLength = tether.TipSpeed * Time.fixedDeltaTime;
@@ -111,13 +114,13 @@ namespace BilliardSling.Tests
             {
                 yield return new WaitForFixedUpdate();
                 steps++;
-                farthest = Mathf.Max(farthest, tether.TipPosition.magnitude);
+                farthest = Mathf.Max(farthest, (tether.TipPosition - Origin).magnitude);
             }
 
             Assert.AreEqual(Tether.TetherState.Retracting, tether.State, "did not start reeling back");
             Assert.LessOrEqual(steps, expectedSteps + 1, "tip slower than tipSpeed");
             Assert.AreEqual(tether.MaxDistance, farthest, Tolerance, "did not stop exactly at max distance");
-            Assert.AreEqual(0f, tether.TipPosition.y, Tolerance, "tip left the aim line");
+            Assert.AreEqual(0f, (tether.TipPosition - Origin).y, Tolerance, "tip left the aim line");
 
             int reelSteps = Mathf.CeilToInt(tether.MaxDistance / (tether.ReelSpeed * Time.fixedDeltaTime));
             yield return WaitForState(tether, Tether.TetherState.Idle, reelSteps + 2);
@@ -130,7 +133,7 @@ namespace BilliardSling.Tests
             Tether tether = CreatePlayer(Vector2.zero);
             yield return new WaitForFixedUpdate();
 
-            tether.Press(new Vector2(0f, 10f));
+            tether.Press(Origin + new Vector2(0f, 10f));
             yield return Steps(3);
             Assert.AreEqual(Tether.TetherState.Extending, tether.State);
 
@@ -150,11 +153,11 @@ namespace BilliardSling.Tests
             Assert.Greater(tether.TipSpeed * Time.fixedDeltaTime, wallWidth * 2f, "test premise: wall thinner than a step");
 
             yield return new WaitForFixedUpdate();
-            tether.Press(new Vector2(10f, 0f));
+            tether.Press(Origin + new Vector2(10f, 0f));
             yield return WaitForState(tether, Tether.TetherState.Retracting, 50);
 
             Assert.AreEqual(Tether.TetherState.Retracting, tether.State);
-            Assert.AreEqual(wallX - wallWidth / 2f, tether.TipPosition.x, 0.01f, "tip did not stop on the wall face");
+            Assert.AreEqual(wallX - wallWidth / 2f, (tether.TipPosition - Origin).x, 0.01f, "tip did not stop on the wall face");
             Assert.IsNull(tether.Joint);
 
             yield return WaitForState(tether, Tether.TetherState.Idle, 20);
@@ -168,11 +171,11 @@ namespace BilliardSling.Tests
             TestGrabbable target = CreateGrabbable(new Vector2(3f, 0f), canBeGrabbed: false);
 
             yield return new WaitForFixedUpdate();
-            tether.Press(new Vector2(10f, 0f));
+            tether.Press(Origin + new Vector2(10f, 0f));
             yield return WaitForState(tether, Tether.TetherState.Retracting, 50);
 
             Assert.AreEqual(Tether.TetherState.Retracting, tether.State);
-            Assert.AreEqual(2.5f, tether.TipPosition.x, 0.01f, "tip did not stop on the target");
+            Assert.AreEqual(2.5f, (tether.TipPosition - Origin).x, 0.01f, "tip did not stop on the target");
             Assert.AreEqual(0, target.GrabbedCount);
             Assert.IsNull(tether.Joint);
             Assert.IsNull(target.GetComponent<SlingDamage>());

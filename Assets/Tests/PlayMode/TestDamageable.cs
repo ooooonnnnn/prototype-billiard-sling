@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace BilliardSling.Tests
@@ -8,10 +9,14 @@ namespace BilliardSling.Tests
         public int HitCount { get; private set; }
         public float TotalDamage { get; private set; }
 
+        /// <summary>Every damage amount received, in order.</summary>
+        public readonly List<float> Hits = new List<float>();
+
         public void TakeDamage(float amount)
         {
             HitCount++;
             TotalDamage += amount;
+            Hits.Add(amount);
         }
     }
 }
