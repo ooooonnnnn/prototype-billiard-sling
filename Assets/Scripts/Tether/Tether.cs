@@ -1,0 +1,274 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace BilliardSling
+{
+    /// <summary>
+    /// The tether / sling. <see cref="Press"/> shoots a tip from the player toward an aim point; it
+    /// travels in a straight line at <see cref="TipSpeed"/> and is cast against colliders every physics
+    /// step (no tunneling). It reels back to the player when the button is released, when it has
+    /// travelled <see cref="MaxDistance"/>, or when it hits anything that is not a grabbable
+    /// <see cref="IGrabbable"/>. Hitting a grabbable attaches it with a max-distance-only
+    /// DistanceJoint2D (length = distance at grab time), so moving the player swings it.
+    /// <see cref="Release"/> while attached throws it: the joint goes, the body keeps its velocity and,
+    /// if it is faster than <see cref="FastSpeedThreshold"/>, gets its subtype's
+    /// <see cref="IThrowEffect"/> (looked up through <see cref="IThrowEffectSource"/>).
+    ///
+    /// Input is injected: <see cref="TetherMouseInput"/> calls Press/Release from the right mouse button,
+    /// tests call them directly.
+    /// </summary>
+    [RequireComponent(typeof(Rigidbody2D), typeof(LineRenderer))]
+    public class Tether : MonoBehaviour
+    {
+        public enum TetherState { Idle, Extending, Retracting, Attached }
+
+        [Tooltip("Speed of the tip while shooting out, units/s.")]
+        [SerializeField, Min(0.01f)] private float tipSpeed = 25f;
+
+        [Tooltip("Distance the tip travels before reeling back without a grab, units.")]
+        [SerializeField, Min(0.01f)] private float maxDistance = 5f;
+
+        [Tooltip("Speed of the tip while reeling back to the player, units/s.")]
+        [SerializeField, Min(0.01f)] private float reelSpeed = 30f;
+
+        [Tooltip("A grabbed/thrown body faster than this (units/s) is damaging; a throw faster than this gets the throw effect.")]
+        [SerializeField, Min(0f)] private float fastSpeedThreshold = 8f;
+
+        [Tooltip("Damage = factor * mass * impact speed (times the throw effect multiplier).")]
+        [SerializeField, Min(0f)] private float damageFactor = 1f;
+
+        [Tooltip("Layers the tip can hit. Anything hit that is not a grabbable IGrabbable makes it reel back.")]
+        [SerializeField] private LayerMask tipHitMask = ~0;
+
+        [Tooltip("Line color.")]
+        [SerializeField] private Color lineColor = Color.white;
+
+        [Tooltip("Line color while the grabbed body is faster than the fast-speed threshold (it is damaging).")]
+        [SerializeField] private Color fastLineColor = new Color(1f, 0.3f, 0.2f);
+
+        private readonly List<RaycastHit2D> hits = new List<RaycastHit2D>();
+        private Rigidbody2D playerBody;
+        private LineRenderer line;
+
+        private Vector2 launchOrigin;
+        private Vector2 direction;
+        private float travelled;
+        private Vector2 tip;
+
+        private IGrabbable grabbed;
+        private Rigidbody2D grabbedBody;
+        private SlingDamage grabbedSling;
+        private DistanceJoint2D joint;
+
+        public TetherState State { get; private set; } = TetherState.Idle;
+        public Vector2 TipPosition => tip;
+        public float TipSpeed => tipSpeed;
+        public float MaxDistance => maxDistance;
+        public float ReelSpeed => reelSpeed;
+        public float FastSpeedThreshold => fastSpeedThreshold;
+        public float DamageFactor => damageFactor;
+        public IGrabbable Grabbed => grabbed;
+        public DistanceJoint2D Joint => joint;
+
+        /// <summary>Button down: shoot the tip toward <paramref name="aimWorld"/> (ignored unless idle).</summary>
+        public void Press(Vector2 aimWorld)
+        {
+            if (State != TetherState.Idle)
+                return;
+
+            Vector2 toAim = aimWorld - playerBody.position;
+            if (toAim.sqrMagnitude < 1e-8f)
+                return;
+
+            launchOrigin = playerBody.position;
+            direction = toAim.normalized;
+            travelled = 0f;
+            tip = launchOrigin;
+            State = TetherState.Extending;
+        }
+
+        /// <summary>Button up: reel back while extending, throw while attached.</summary>
+        public void Release()
+        {
+            if (State == TetherState.Extending)
+                State = TetherState.Retracting;
+            else if (State == TetherState.Attached)
+                Throw();
+        }
+
+        private void Awake()
+        {
+            playerBody = GetComponent<Rigidbody2D>();
+            line = GetComponent<LineRenderer>();
+            line.useWorldSpace = true;
+            line.positionCount = 2;
+            line.enabled = false;
+        }
+
+        private void OnDisable()
+        {
+            if (State == TetherState.Attached)
+                Throw();
+            State = TetherState.Idle;
+            if (line != null)
+                line.enabled = false;
+        }
+
+        private void FixedUpdate()
+        {
+            switch (State)
+            {
+                case TetherState.Extending:
+                    StepExtending();
+                    break;
+                case TetherState.Retracting:
+                    StepRetracting();
+                    break;
+                case TetherState.Attached:
+                    if (grabbedBody == null)
+                        Detach();
+                    break;
+            }
+        }
+
+        private void StepExtending()
+        {
+            float step = Mathf.Min(tipSpeed * Time.fixedDeltaTime, maxDistance - travelled);
+            Vector2 from = tip;
+
+            if (TryCast(from, step, out RaycastHit2D hit))
+            {
+                tip = hit.point;
+                travelled += hit.distance;
+                var grabbable = hit.collider.GetComponentInParent<IGrabbable>();
+                if (grabbable != null && grabbable.CanBeGrabbed && grabbable.Body != null)
+                    Attach(grabbable);
+                else
+                    State = TetherState.Retracting;
+                return;
+            }
+
+            travelled += step;
+            tip = launchOrigin + direction * travelled;
+            if (travelled >= maxDistance - 1e-5f)
+                State = TetherState.Retracting;
+        }
+
+        /// <summary>Nearest non-player collider along the tip's path this step.</summary>
+        private bool TryCast(Vector2 from, float distance, out RaycastHit2D nearest)
+        {
+            nearest = default;
+            var filter = new ContactFilter2D { useTriggers = false };
+            filter.SetLayerMask(tipHitMask);
+
+            int count = Physics2D.Raycast(from, direction, filter, hits, distance);
+            bool found = false;
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit2D h = hits[i];
+                if (h.collider.attachedRigidbody == playerBody)
+                    continue;
+                if (!found || h.distance < nearest.distance)
+                {
+                    nearest = h;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        private void StepRetracting()
+        {
+            Vector2 player = playerBody.position;
+            tip = Vector2.MoveTowards(tip, player, reelSpeed * Time.fixedDeltaTime);
+            if ((tip - player).sqrMagnitude < 1e-6f)
+                State = TetherState.Idle;
+        }
+
+        private void Attach(IGrabbable grabbable)
+        {
+            grabbed = grabbable;
+            grabbedBody = grabbable.Body;
+
+            grabbedSling = grabbedBody.GetComponent<SlingDamage>();
+            if (grabbedSling == null)
+                grabbedSling = grabbedBody.gameObject.AddComponent<SlingDamage>();
+            grabbedSling.Configure(fastSpeedThreshold, damageFactor);
+
+            joint = gameObject.AddComponent<DistanceJoint2D>();
+            joint.connectedBody = grabbedBody;
+            joint.autoConfigureConnectedAnchor = false;
+            joint.anchor = Vector2.zero;
+            joint.connectedAnchor = Vector2.zero;
+            joint.autoConfigureDistance = false;
+            joint.distance = Vector2.Distance(playerBody.position, grabbedBody.position);
+            joint.maxDistanceOnly = true;
+            joint.enableCollision = true;
+
+            State = TetherState.Attached;
+            grabbedSling.BeginHold();
+            grabbed.OnGrabbed();
+        }
+
+        private void Throw()
+        {
+            IGrabbable thrown = grabbed;
+            Rigidbody2D body = grabbedBody;
+            SlingDamage sling = grabbedSling;
+            Detach();
+            if (body == null)
+                return;
+
+            thrown.OnReleased();
+            if (sling.EndHold())
+            {
+                var source = (thrown as Component)?.GetComponent<IThrowEffectSource>();
+                source?.ThrowEffect?.Apply(body, sling);
+            }
+        }
+
+        /// <summary>Removes the joint and forgets the grabbed body (no callbacks).</summary>
+        private void Detach()
+        {
+            if (joint != null)
+            {
+                joint.enabled = false;
+                Destroy(joint);
+            }
+            joint = null;
+            grabbed = null;
+            grabbedBody = null;
+            grabbedSling = null;
+            State = TetherState.Idle;
+        }
+
+        private void LateUpdate()
+        {
+            if (State == TetherState.Idle)
+            {
+                line.enabled = false;
+                return;
+            }
+
+            Vector3 start = transform.position;
+            Vector3 end;
+            Color color = lineColor;
+            if (State == TetherState.Attached && grabbedBody != null)
+            {
+                end = grabbedBody.transform.position;
+                if (grabbedBody.linearVelocity.magnitude > fastSpeedThreshold)
+                    color = fastLineColor;
+            }
+            else
+            {
+                end = new Vector3(tip.x, tip.y, start.z);
+            }
+
+            line.enabled = true;
+            line.startColor = color;
+            line.endColor = color;
+            line.SetPosition(0, start);
+            line.SetPosition(1, end);
+        }
+    }
+}
