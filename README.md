@@ -170,7 +170,7 @@ In Level01 the default 15 x 8 rectangle (centers within ±7.5 x ±4) sits inside
 | Field | Default | Meaning |
 |---|---|---|
 | `radius` | 1.5 | Hit area radius around the player, units |
-| `damage` | 1 | Damage per target per hit |
+| `damage` | 10 | Damage per target per hit (enemy: 100 health, knock-out at 30 in one hit) |
 | `knockbackImpulse` | 2 | Impulse on each target's Rigidbody2D, N·s (2 u/s on a mass-1 body) |
 | `cooldown` | 0.4 | Seconds between hits |
 | `flashDuration` | 0.1 | Seconds the white flash is visible (alpha fades 1 → 0) |

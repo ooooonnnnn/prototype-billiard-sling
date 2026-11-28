@@ -16,7 +16,7 @@ namespace BilliardSling
         [SerializeField, Min(0f)] private float radius = 1.5f;
 
         [Tooltip("Damage dealt to each target in the area, once per hit.")]
-        [SerializeField, Min(0f)] private float damage = 1f;
+        [SerializeField, Min(0f)] private float damage = 10f;
 
         [Tooltip("Impulse (N·s) applied to each target's Rigidbody2D, directed away from the player.")]
         [SerializeField, Min(0f)] private float knockbackImpulse = 2f;
