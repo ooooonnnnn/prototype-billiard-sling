@@ -9,7 +9,8 @@ namespace BilliardSling
     /// step (no tunneling). It reels back to the player when the button is released, when it has
     /// travelled <see cref="MaxDistance"/>, or when it hits anything that is not a grabbable
     /// <see cref="IGrabbable"/>. Hitting a grabbable attaches it with a max-distance-only
-    /// DistanceJoint2D (length = distance at grab time), so moving the player swings it.
+    /// DistanceJoint2D whose length is always <see cref="MaxDistance"/> (the tether's radius), wherever
+    /// the grab happened: a slack rope that only goes taut at that length, so moving the player swings it.
     /// <see cref="Release"/> while attached throws it: the joint goes, the body keeps its velocity and,
     /// if it is faster than <see cref="FastSpeedThreshold"/>, gets its subtype's
     /// <see cref="IThrowEffect"/> (looked up through <see cref="IThrowEffectSource"/>).
@@ -25,7 +26,7 @@ namespace BilliardSling
         [Tooltip("Speed of the tip while shooting out, units/s.")]
         [SerializeField, Min(0.01f)] private float tipSpeed = 25f;
 
-        [Tooltip("Distance the tip travels before reeling back without a grab, units.")]
+        [Tooltip("Tether radius, units: how far the tip travels before reeling back without a grab, and the rope length (max distance) while attached.")]
         [SerializeField, Min(0.01f)] private float maxDistance = 5f;
 
         [Tooltip("Speed of the tip while reeling back to the player, units/s.")]
@@ -201,7 +202,7 @@ namespace BilliardSling
             joint.anchor = Vector2.zero;
             joint.connectedAnchor = Vector2.zero;
             joint.autoConfigureDistance = false;
-            joint.distance = Vector2.Distance(playerBody.position, grabbedBody.position);
+            joint.distance = maxDistance;
             joint.maxDistanceOnly = true;
             joint.enableCollision = true;
 

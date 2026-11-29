@@ -10,7 +10,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Level obstacles** — Level01 is enclosed by walls along the edges of the screen and has four static obstacles (two boxes, two circles) to bank off and take cover behind.
 - **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (dark blue, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
 - **Quick hit** — left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
-- **Tether / sling** — hold RMB to shoot a tether toward the cursor. It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy) attaches it on a max-length rope: move to swing it. While it is fast it is damaging (momentum-based damage) and the line turns red. Release RMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
+- **Tether / sling** — hold RMB to shoot a tether toward the cursor. It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy) attaches it on a slack rope as long as the tether's reach (`maxDistance`), wherever it was grabbed: it goes taut only at that length, so move away to pull and swing it. While it is fast it is damaging (momentum-based damage) and the line turns red. Release RMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
 
 ## Controls
 
@@ -211,7 +211,7 @@ Scripts in `Assets/Scripts/Tether/`:
 - `Tether` — state machine `Idle -> Extending -> (Retracting | Attached) -> Idle`, stepped in `FixedUpdate`. Input is injected: `Press(Vector2 aimWorld)` / `Release()`.
   - **Extending**: the tip leaves the player's position at press time in the aim direction at `tipSpeed`. Every physics step a raycast covers exactly the segment the tip travels that step (so thin colliders are never skipped), ignoring the player's own colliders and triggers, against `tipHitMask`.
   - **Reel back** (`Retracting`, tip moves to the player at `reelSpeed`, then `Idle`) when RMB is released, when the tip has travelled `maxDistance`, or when it hits a collider whose `IGrabbable` (looked up with `GetComponentInParent`) is missing or has `CanBeGrabbed == false` (obstacles, walls, conscious enemies, anything else).
-  - **Attached**: hitting an `IGrabbable` with `CanBeGrabbed == true` calls `OnGrabbed()` and adds a `DistanceJoint2D` on the player connected to `Body` (centre to centre, `maxDistanceOnly`, length = distance at grab time, collision between the two enabled). The line now goes player -> grabbed body. If the body is destroyed while attached, the tether just goes idle.
+  - **Attached**: hitting an `IGrabbable` with `CanBeGrabbed == true` calls `OnGrabbed()` and adds a `DistanceJoint2D` on the player connected to `Body` (centre to centre, `maxDistanceOnly`, length = `maxDistance` whatever the grab distance, collision between the two enabled): a slack rope, so a body grabbed closer than `maxDistance` is not pulled until the player moves away and the rope goes taut. The line now goes player -> grabbed body. If the body is destroyed while attached, the tether just goes idle.
   - **Throw**: releasing RMB while attached destroys the joint and calls `OnReleased()`; the body keeps its velocity. If it is faster than `fastSpeedThreshold` at that moment, the tether gets an `IThrowEffectSource` from the grabbable's GameObject and applies its `IThrowEffect`.
   - Line: the `LineRenderer` (2 points, world space) is shown while not idle. **Fast indication:** the line uses `fastLineColor` instead of `lineColor` while the grabbed body is faster than `fastSpeedThreshold`.
 - `TetherMouseInput` — calls `Press(cursor world point)` on RMB down and `Release()` on RMB up (`Mouse.current.rightButton`). Tests leave it off.
@@ -223,9 +223,9 @@ Scripts in `Assets/Scripts/Tether/`:
 | Field | Default | Meaning |
 |---|---|---|
 | `tipSpeed` | 25 | Speed of the tip shooting out, units/s |
-| `maxDistance` | 5 | Distance the tip travels before reeling back, units |
+| `maxDistance` | 5 | Tether radius, units: distance the tip travels before reeling back, and the rope length (max distance) while attached |
 | `reelSpeed` | 30 | Speed of the tip reeling back, units/s |
-| `fastSpeedThreshold` | 3.5 | Above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect. Swinging a knocked-out enemy (mass 1, damping 2) by circling peaks at about 4.5 u/s; plain dragging stays below 3.5 |
+| `fastSpeedThreshold` | 3.5 | Above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect. With the 5-unit rope and a knocked-out enemy (mass 1, linear damping 0.5), circling swings peak at about 5.7-6.4 u/s, and a straight drag at full player speed reaches about 5.9 u/s when the rope snaps taut |
 | `damageFactor` | 1 | Damage = factor * mass * impact speed (x the throw multiplier) |
 | `tipHitMask` | Default, Obstacle, Enemy (prefab; script default Everything) | Layers the tip can hit (the player's own colliders are always skipped) |
 | `lineColor` | white | Tether line color |
@@ -268,6 +268,6 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 
 - tip stops exactly at max distance, reels back and goes idle; releasing RMB mid-flight reels back;
 - tip stops on a wall thinner than one step (no tunneling) and reels back; tip stops on an ungrabbable target without grabbing it;
-- grabs a grabbable (OnGrabbed, joint length = grab distance, max-distance-only), the joint keeps the body within that length when flung, release removes the joint and calls OnReleased;
+- grabs a grabbable at 1.5 and at 4 units (OnGrabbed, joint length = `maxDistance` either way, max-distance-only): the rope is slack (the body rests closer than `maxDistance`), when flung outward the body goes out to `maxDistance` but never past it, release removes the joint and calls OnReleased;
 - a fast held body hitting an IDamageable deals one hit of factor * mass * speed (checked for two masses and two speeds); a slow one deals none;
 - a release above the threshold doubles velocity and damage (one hit of 2 * mass * doubled speed), and the effect ends once the body is stopped; a release below it keeps the velocity, no effect, no damage.
