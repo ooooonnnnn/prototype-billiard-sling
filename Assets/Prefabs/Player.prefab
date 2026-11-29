@@ -274,6 +274,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: BilliardSling::BilliardSling.Tether
   tipSpeed: 50
   maxDistance: 5
+  ropeLength: 5
   reelSpeed: 30
   fastSpeedThreshold: 3.5
   damageFactor: 1
