@@ -134,7 +134,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: BilliardSling::BilliardSling.PlayerQuickHit
   radius: 3
   damage: 10
-  knockbackImpulse: 2
+  knockbackImpulse: 0.2
   cooldown: 0.4
   flashDuration: 0.1
   hitMask:
@@ -274,7 +274,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: BilliardSling::BilliardSling.Tether
   tipSpeed: 50
   maxDistance: 5
-  ropeLength: 5
+  ropeLength: 2.5
   reelSpeed: 30
   fastSpeedThreshold: 3.5
   damageFactor: 1
