@@ -206,7 +206,7 @@ Rigidbody2D:
   m_UseFullKinematicContacts: 0
   m_UseAutoMass: 0
   m_Mass: 1
-  m_LinearDamping: 2
+  m_LinearDamping: 0.5
   m_AngularDamping: 0.05
   m_GravityScale: 0
   m_Material: {fileID: 0}
@@ -281,7 +281,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 11c423de1cbe41f45bca8e820850fcf1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.KnockOut
-  knockOutThreshold: 30
+  knockOutThreshold: 5
   knockOutDuration: 2
   knockedOutColor: {r: 0.08, g: 0.1, b: 0.35, a: 1}
   spriteRenderer: {fileID: 0}
@@ -297,7 +297,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 00cc0e7ebc924ed43b07a649793afcbe, type: 3}
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.EnemyMovement
-  maxSpeed: 3
+  maxSpeed: 1
   acceleration: 20
   lookAhead: 1.5
   probeRadius: 0.45
