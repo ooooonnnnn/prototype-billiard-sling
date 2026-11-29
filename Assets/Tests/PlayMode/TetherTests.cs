@@ -229,6 +229,7 @@ namespace BilliardSling.Tests
             TestGrabbable target = CreateGrabbable(new Vector2(3f, 0f), mass: mass);
             yield return ShootAndAttach(tether, target);
 
+            Assert.IsTrue(speed > tether.FastSpeedThreshold * 1.5f || speed < tether.FastSpeedThreshold * 0.75f, "test premise: speed clearly above or below the threshold");
             // Created after the grab so the tip didn't hit it. Between the player and the body:
             // the body moves inward, which the max-distance-only joint doesn't resist.
             TestDamageable wall = CreateDamageable(new Vector2(1.7f, 0f), new Vector2(0.2f, 2f));
@@ -265,7 +266,7 @@ namespace BilliardSling.Tests
         public IEnumerator SlowGrabbedBodyDoesNotDamage()
         {
             var hits = new List<float>();
-            yield return GrabbedImpact(1f, 4f, hits); // below the default threshold of 8
+            yield return GrabbedImpact(1f, 2f, hits); // below the default threshold of 3.5
             Assert.AreEqual(0, hits.Count);
         }
 
@@ -284,7 +285,8 @@ namespace BilliardSling.Tests
             SlingDamage sling = body.GetComponent<SlingDamage>();
             Assert.IsNotNull(sling, "SlingDamage not added on grab");
 
-            body.linearVelocity = new Vector2(0f, 10f); // above the default threshold of 8
+            Assert.Greater(10f, tether.FastSpeedThreshold, "test premise");
+            body.linearVelocity = new Vector2(0f, 10f); // above the threshold
             tether.Release();
 
             Assert.AreEqual(1, target.ReleasedCount);
@@ -320,11 +322,12 @@ namespace BilliardSling.Tests
             yield return ShootAndAttach(tether, target);
             SlingDamage sling = body.GetComponent<SlingDamage>();
 
-            body.linearVelocity = new Vector2(0f, 4f); // below the default threshold of 8
+            Assert.Less(2f, tether.FastSpeedThreshold, "test premise");
+            body.linearVelocity = new Vector2(0f, 2f); // below the threshold
             tether.Release();
 
             Assert.AreEqual(1, target.ReleasedCount);
-            Assert.AreEqual(4f, body.linearVelocity.y, Tolerance, "velocity changed on a slow release");
+            Assert.AreEqual(2f, body.linearVelocity.y, Tolerance, "velocity changed on a slow release");
             Assert.AreEqual(1f, sling.DamageMultiplier, Tolerance);
             Assert.IsFalse(sling.IsThrown);
             Assert.IsFalse(sling.IsDamaging);

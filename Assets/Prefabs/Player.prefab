@@ -335,7 +335,7 @@ MonoBehaviour:
   tipSpeed: 25
   maxDistance: 5
   reelSpeed: 30
-  fastSpeedThreshold: 8
+  fastSpeedThreshold: 3.5
   damageFactor: 1
   tipHitMask:
     serializedVersion: 2

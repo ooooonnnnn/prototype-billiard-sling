@@ -32,7 +32,7 @@ namespace BilliardSling
         [SerializeField, Min(0.01f)] private float reelSpeed = 30f;
 
         [Tooltip("A grabbed/thrown body faster than this (units/s) is damaging; a throw faster than this gets the throw effect.")]
-        [SerializeField, Min(0f)] private float fastSpeedThreshold = 8f;
+        [SerializeField, Min(0f)] private float fastSpeedThreshold = 3.5f;
 
         [Tooltip("Damage = factor * mass * impact speed (times the throw effect multiplier).")]
         [SerializeField, Min(0f)] private float damageFactor = 1f;
