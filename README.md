@@ -40,10 +40,10 @@ Assets/
     Enemy/EnemySpawner.cs     spawns N enemies at random free points on level start
     Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy") and mask helpers
     Tether/                   Tether, TetherMouseInput, SlingDamage, throw-effect strategy
-  Prefabs/Player.prefab
-  Prefabs/ObstacleBox.prefab     gray square, BoxCollider2D, Obstacle layer (walls + box obstacles)
-  Prefabs/ObstacleCircle.prefab  gray circle, CircleCollider2D, Obstacle layer
-  Prefabs/Enemy.prefab
+  Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
+  Prefabs/ObstacleBox.prefab     gray square (Visual), BoxCollider2D, Obstacle layer (walls + box obstacles)
+  Prefabs/ObstacleCircle.prefab  gray circle (Visual), CircleCollider2D, Obstacle layer
+  Prefabs/Enemy.prefab           physics + logic on the root, sprite on child "Visual", HealthBar child
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
@@ -61,7 +61,7 @@ Assets/
 
 ### Level geometry (Level01)
 
-Walls and obstacles are instances of the obstacle prefabs, sized by transform scale. All are on the **`Obstacle`** layer (user layer 6) so later steering code can raycast/circlecast against them, and all are static colliders (no Rigidbody2D). Their colliders use the **Bouncy** physics material (set on both obstacle prefabs), see below.
+Walls and obstacles are instances of the obstacle prefabs. Each root has scale 1; the size comes from the instance's `Visual` child scale (the sprite) and its collider size / radius, which are set to match (see [Prefab structure and resizing](#prefab-structure-and-resizing)). All are on the **`Obstacle`** layer (user layer 6) so later steering code can raycast/circlecast against them, and all are static colliders (no Rigidbody2D). Their colliders use the **Bouncy** physics material (set on both obstacle prefabs), see below.
 
 | Object | Prefab | Center | Size |
 |---|---|---|---|
@@ -76,6 +76,26 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 
 - The walls' outer edges are exactly the camera view at **16:9** (±8.89 x ±5); the walls sit inside the view, so the playable area is ±8.39 x ±4.5. The layout is fixed: at a narrower aspect (e.g. 16:10 or Free Aspect in a narrow Game view) the side walls are partly off screen; at a wider one there is empty space outside them. Set the Game view to 16:9.
 - Obstacles are point-symmetric about the origin; nothing is within 2 units of the player spawn, and every gap (obstacle to wall, obstacle to obstacle) is wider than the player (1 unit).
+
+### Prefab structure and resizing
+
+Every prefab separates physics/logic from visuals:
+
+| Prefab | Root (scale always 1) | `Visual` child (SpriteRenderer) | Other children |
+|---|---|---|---|
+| Player | Rigidbody2D, CircleCollider2D (r 0.5), PlayerMovement, PlayerQuickHit, LineRenderer, Tether, TetherMouseInput | Circle, light blue, scale 1 | `Flash` |
+| Enemy | Rigidbody2D, CircleCollider2D (r 0.5), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage | Circle, red, scale 1 | `HealthBar` |
+| ObstacleBox | BoxCollider2D (size 1 x 1) | Square, grey, scale 1 | |
+| ObstacleCircle | CircleCollider2D (r 0.5) | Circle, grey, scale 1 | |
+
+`Circle.png` / `Square.png` are 1 world unit, so a `Visual` scale of S draws an object S units across.
+
+**To resize something**, never scale the root. Change two values, on the prefab or on one instance:
+
+- the `Visual` child's scale (the drawn size), and
+- the root collider to match: CircleCollider2D `radius` = Visual scale / 2; BoxCollider2D `size` = Visual scale (x, y).
+
+Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1. The quick-hit flash (sized from `radius`), the tether line (drawn between body centres) and the health bar (fixed local offset (0, 0.8) on the enemy) don't depend on the visual size and need no change; move `HealthBar` up yourself if you make an enemy much bigger.
 
 ### Physics
 
@@ -98,7 +118,7 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 
 ### Player (Player.prefab)
 
-- Tag `Player`. Components: SpriteRenderer (Circle, light blue), Rigidbody2D (Dynamic, gravity scale 0, no damping, Interpolate, Continuous collision, rotation frozen), CircleCollider2D (radius 0.5, `Player` physics material), PlayerMovement.
+- Tag `Player`. Root components: Rigidbody2D (Dynamic, gravity scale 0, no damping, Interpolate, Continuous collision, rotation frozen), CircleCollider2D (radius 0.5, `Player` physics material), PlayerMovement, PlayerQuickHit, LineRenderer, Tether, TetherMouseInput. Children: `Visual` (SpriteRenderer: Circle, light blue, sorting order 0, scale 1) and `Flash` (quick-hit flash, see below).
 - `PlayerMovement` runs in `FixedUpdate`. Each step it computes a desired velocity toward the target (full `maxSpeed`, scaled down linearly inside `arrivalRadius`, zero inside `stopRadius`) and applies an impulse that moves the current velocity toward it by at most `acceleration * fixedDeltaTime`. Because the desired velocity never exceeds `maxSpeed`, the steering never pushes the player past `maxSpeed`; if something else (a collision) does, steering brings it back down at the acceleration rate.
 - Tests (and only tests) can replace the cursor target with `SetTargetOverride(Vector2?)`; `null` goes back to the cursor.
 
@@ -114,7 +134,8 @@ Walls and obstacles are instances of the obstacle prefabs, sized by transform sc
 
 ### Enemy (Enemy.prefab)
 
-- Layer `Enemy`. Root components: SpriteRenderer (Circle, red), Rigidbody2D (Dynamic, gravity scale 0, linear damping 2, Interpolate, Continuous, rotation frozen), CircleCollider2D (radius 0.5, material Bouncy so slung enemies bank off walls), Health, KnockOut, EnemyMovement, Enemy.
+- Layer `Enemy`. Root components: Rigidbody2D (Dynamic, gravity scale 0, linear damping 2, Interpolate, Continuous, rotation frozen), CircleCollider2D (radius 0.5, material Bouncy so slung enemies bank off walls), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage.
+- Child `Visual` (layer Enemy, scale 1): SpriteRenderer (Circle, red, sorting order 0). `KnockOut.spriteRenderer` points at it, so the knock-out tint applies to the body sprite.
 - Child `HealthBar` (HealthBar component) at local (0, 0.8) with two Square sprite children: `Background` (dark grey, scale 1 x 0.15, sorting order 1) and `Fill` (green, scale 1 x 0.15, sorting order 2). The fill's X scale is the health fraction and it stays anchored to the left edge. The bar never rotates. No numbers.
 - Linear damping (on the Rigidbody2D) is what makes knockback die down; turn it down for a more billiard-ball-like slide.
 - Other features hook in through C# events: `Health.Damaged(float amount)`, `Health.Died`, `KnockOut.KnockedOut`, `KnockOut.Recovered`. Damage goes through `IDamageable` (the `Health` component), grabbing through `IGrabbable` (the `Enemy` component).
