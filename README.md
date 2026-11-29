@@ -53,7 +53,7 @@ Assets/
 
 ### Scene: Level01
 
-- **Main Camera** — orthographic, size 5, at (0, 0, -10). Never moves. Visible area is 10 units tall (about 17.8 x 10 at 16:9).
+- **Main Camera** — orthographic, size 15, at (0, 0, -10). Never moves. Visible area is 30 units tall (about 53.3 x 30 at 16:9). The size is the zoom: a plain camera setting; objects keep their world sizes, so a larger size shows them smaller and the arena bigger.
 - **Global Light 2D** — from the template.
 - **Player** — prefab instance at the origin.
 - **EnemySpawner** — spawns the enemies on start (see Enemy below).
@@ -65,17 +65,18 @@ Walls and obstacles are instances of the obstacle prefabs. Each root has scale 1
 
 | Object | Prefab | Center | Size |
 |---|---|---|---|
-| Wall_Top | ObstacleBox | (0, 4.75) | 17.78 x 0.5 |
-| Wall_Bottom | ObstacleBox | (0, -4.75) | 17.78 x 0.5 |
-| Wall_Left | ObstacleBox | (-8.64, 0) | 0.5 x 10 |
-| Wall_Right | ObstacleBox | (8.64, 0) | 0.5 x 10 |
-| Obstacle_Box_A | ObstacleBox | (-5, 1.5) | 1.5 x 1.5 |
-| Obstacle_Box_B | ObstacleBox | (5, -1.5) | 1.5 x 1.5 |
-| Obstacle_Circle_A | ObstacleCircle | (-2.5, -2.5) | diameter 1.5 |
-| Obstacle_Circle_B | ObstacleCircle | (2.5, 2.5) | diameter 1.5 |
+| Wall_Top | ObstacleBox | (0, 14.75) | 53.33 x 0.5 |
+| Wall_Bottom | ObstacleBox | (0, -14.75) | 53.33 x 0.5 |
+| Wall_Left | ObstacleBox | (-26.42, 0) | 0.5 x 30 |
+| Wall_Right | ObstacleBox | (26.42, 0) | 0.5 x 30 |
+| Obstacle_Box_A | ObstacleBox | (-15, 4.5) | 1.5 x 1.5 |
+| Obstacle_Box_B | ObstacleBox | (15, -4.5) | 1.5 x 1.5 |
+| Obstacle_Circle_A | ObstacleCircle | (-7.5, -7.5) | diameter 1.5 |
+| Obstacle_Circle_B | ObstacleCircle | (7.5, 7.5) | diameter 1.5 |
 
-- The walls' outer edges are exactly the camera view at **16:9** (±8.89 x ±5); the walls sit inside the view, so the playable area is ±8.39 x ±4.5. The layout is fixed: at a narrower aspect (e.g. 16:10 or Free Aspect in a narrow Game view) the side walls are partly off screen; at a wider one there is empty space outside them. Set the Game view to 16:9.
-- Obstacles are point-symmetric about the origin; nothing is within 2 units of the player spawn, and every gap (obstacle to wall, obstacle to obstacle) is wider than the player (1 unit).
+- The walls' outer edges are exactly the camera view at **16:9** (±26.67 x ±15); the walls sit inside the view, so the playable area is ±26.17 x ±14.5. The layout is fixed: at a narrower aspect (e.g. 16:10 or Free Aspect in a narrow Game view) the side walls are partly off screen; at a wider one there is empty space outside them. Set the Game view to 16:9.
+- If you change the camera size, move/resize the walls to the new view edges (half height = size, half width = size x 16/9) and resize the EnemySpawner area to match; `LevelBoundsTests` checks the walls against the camera.
+- Obstacles are point-symmetric about the origin; nothing is within 9 units of the player spawn, and every gap (obstacle to wall, obstacle to obstacle) is wider than the player (1 unit).
 
 ### Prefab structure and resizing
 
@@ -134,7 +135,7 @@ Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1
 
 ### Enemy (Enemy.prefab)
 
-- Layer `Enemy`. Root components: Rigidbody2D (Dynamic, gravity scale 0, linear damping 2, Interpolate, Continuous, rotation frozen), CircleCollider2D (radius 0.5, material Bouncy so slung enemies bank off walls), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage.
+- Layer `Enemy`. Root components: Rigidbody2D (Dynamic, gravity scale 0, linear damping 0.5, Interpolate, Continuous, rotation frozen), CircleCollider2D (radius 0.5, material Bouncy so slung enemies bank off walls), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage.
 - Child `Visual` (layer Enemy, scale 1): SpriteRenderer (Circle, red, sorting order 0). `KnockOut.spriteRenderer` points at it, so the knock-out tint applies to the body sprite.
 - Child `HealthBar` (HealthBar component) at local (0, 0.8) with two Square sprite children: `Background` (dark grey, scale 1 x 0.15, sorting order 1) and `Fill` (green, scale 1 x 0.15, sorting order 2). The fill's X scale is the health fraction and it stays anchored to the left edge. The bar never rotates. No numbers.
 - Linear damping (on the Rigidbody2D) is what makes knockback die down; turn it down for a more billiard-ball-like slide.
@@ -152,18 +153,18 @@ Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1
 
 On level start it spawns `count` enemy prefabs, each at a random point in the rectangle `areaCenter` / `areaSize`. A point is rejected if a circle of `clearanceRadius` there overlaps a collider on `blockingMask` (obstacles, walls and already spawned enemies) or if it is closer than `minPlayerDistance` to the player. Each enemy gets `maxAttemptsPerEnemy` tries; if all fail it is skipped with a console warning. No waves, no respawning.
 
-In Level01 the default 15 x 8 rectangle (centers within ±7.5 x ±4) sits inside the walls' inner edges (±8.39 x ±4.5); points whose clearance circle would touch the top or bottom wall are simply rejected.
+In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), inside the walls' inner edges (±26.17 x ±14.5); points whose clearance circle would touch the top or bottom wall are simply rejected.
 
-#### Tunable values (defaults)
+#### Tunable values (as set on Enemy.prefab and in Level01)
 
 | Component | Field | Default | Meaning |
 |---|---|---|---|
 | Health | `maxHealth` | 100 | Health at spawn |
-| KnockOut | `knockOutThreshold` | 30 | Single-hit damage that knocks out |
+| KnockOut | `knockOutThreshold` | 5 (script default 30) | Single-hit damage that knocks out |
 | KnockOut | `knockOutDuration` | 2 | Seconds a non-lethal knock-out lasts |
 | KnockOut | `knockedOutColor` | dark blue (0.08, 0.1, 0.35) | Tint while knocked out |
 | Enemy | `despawnDelay` | 3 | Seconds from death to removal |
-| EnemyMovement | `maxSpeed` | 3 | Top steering speed, units/s |
+| EnemyMovement | `maxSpeed` | 1 (script default 3) | Top steering speed, units/s |
 | EnemyMovement | `acceleration` | 20 | Max velocity change, units/s² |
 | EnemyMovement | `lookAhead` | 1.5 | How far ahead a direction must be clear |
 | EnemyMovement | `probeRadius` | 0.45 | Radius of the avoidance circle cast |
@@ -173,9 +174,9 @@ In Level01 the default 15 x 8 rectangle (centers within ±7.5 x ±4) sits inside
 | EnemyMovement | `separationRadius` | 1.2 | Range of the push away from other enemies |
 | EnemyMovement | `separationWeight` | 1 | Strength of that push relative to seeking |
 | EnemyMovement | `enemyMask` | Enemy | Layers counted for separation (Nothing = this) |
-| Rigidbody2D | `linearDamping` | 2 | How fast knockback / sling motion decays |
+| Rigidbody2D | `linearDamping` | 0.5 | How fast knockback / sling motion decays |
 | EnemySpawner | `count` | 5 | Enemies spawned |
-| EnemySpawner | `areaCenter` / `areaSize` | (0, 0) / (15, 8) | Spawn rectangle (enemy centers) |
+| EnemySpawner | `areaCenter` / `areaSize` | (0, 0) / (15, 8); Level01: (0, 0) / (51, 28) | Spawn rectangle (enemy centers) |
 | EnemySpawner | `clearanceRadius` | 0.6 | Free radius required at a spawn point |
 | EnemySpawner | `minPlayerDistance` | 3 | Minimum distance from the player |
 | EnemySpawner | `maxAttemptsPerEnemy` | 30 | Random tries per enemy |
@@ -195,7 +196,7 @@ In Level01 the default 15 x 8 rectangle (centers within ±7.5 x ±4) sits inside
 | Field | Default | Meaning |
 |---|---|---|
 | `radius` | 1.5 | Hit area radius around the player, units |
-| `damage` | 10 | Damage per target per hit (enemy: 100 health, knock-out at 30 in one hit) |
+| `damage` | 10 | Damage per target per hit (enemy: 100 health, knock-out at 5 in one hit, so every quick hit knocks out) |
 | `knockbackImpulse` | 2 | Impulse on each target's Rigidbody2D, N·s (2 u/s on a mass-1 body) |
 | `cooldown` | 0.4 | Seconds between hits |
 | `flashDuration` | 0.1 | Seconds the white flash is visible (alpha fades 1 → 0) |
