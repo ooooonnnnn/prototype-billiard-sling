@@ -9,8 +9,9 @@ namespace BilliardSling
     /// step (no tunneling). It reels back to the player when the button is released, when it has
     /// travelled <see cref="MaxDistance"/>, or when it hits anything that is not a grabbable
     /// <see cref="IGrabbable"/>. Hitting a grabbable attaches it with a max-distance-only
-    /// DistanceJoint2D whose length is always <see cref="MaxDistance"/> (the tether's radius), wherever
-    /// the grab happened: a slack rope that only goes taut at that length, so moving the player swings it.
+    /// DistanceJoint2D whose length is always <see cref="RopeLength"/>, wherever the grab happened:
+    /// a slack rope that only goes taut at that length, so moving the player swings it (a body grabbed
+    /// farther than that is pulled in to it).
     /// <see cref="Release"/> while attached throws it: the joint goes, the body keeps its velocity and,
     /// if it is faster than <see cref="FastSpeedThreshold"/>, gets its subtype's
     /// <see cref="IThrowEffect"/> (looked up through <see cref="IThrowEffectSource"/>).
@@ -26,8 +27,11 @@ namespace BilliardSling
         [Tooltip("Speed of the tip while shooting out, units/s.")]
         [SerializeField, Min(0.01f)] private float tipSpeed = 25f;
 
-        [Tooltip("Tether radius, units: how far the tip travels before reeling back without a grab, and the rope length (max distance) while attached.")]
+        [Tooltip("Grab reach, units: how far the tip travels before reeling back without a grab.")]
         [SerializeField, Min(0.01f)] private float maxDistance = 5f;
+
+        [Tooltip("Rope length while grabbing, units: the joint's max distance, whatever the grab distance (a body grabbed farther is pulled in to it).")]
+        [SerializeField, Min(0.01f)] private float ropeLength = 5f;
 
         [Tooltip("Speed of the tip while reeling back to the player, units/s.")]
         [SerializeField, Min(0.01f)] private float reelSpeed = 30f;
@@ -65,6 +69,7 @@ namespace BilliardSling
         public Vector2 TipPosition => tip;
         public float TipSpeed => tipSpeed;
         public float MaxDistance => maxDistance;
+        public float RopeLength => ropeLength;
         public float ReelSpeed => reelSpeed;
         public float FastSpeedThreshold => fastSpeedThreshold;
         public float DamageFactor => damageFactor;
@@ -202,7 +207,7 @@ namespace BilliardSling
             joint.anchor = Vector2.zero;
             joint.connectedAnchor = Vector2.zero;
             joint.autoConfigureDistance = false;
-            joint.distance = maxDistance;
+            joint.distance = ropeLength;
             joint.maxDistanceOnly = true;
             joint.enableCollision = true;
 
