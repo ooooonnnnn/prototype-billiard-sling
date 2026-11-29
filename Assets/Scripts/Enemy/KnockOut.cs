@@ -21,7 +21,7 @@ namespace BilliardSling
         [Tooltip("Sprite tint while knocked out.")]
         [SerializeField] private Color knockedOutColor = new Color(0.08f, 0.1f, 0.35f, 1f);
 
-        [Tooltip("Sprite to tint. Defaults to the SpriteRenderer on this object.")]
+        [Tooltip("Sprite to tint (on the prefab: the body's \"Visual\" child). If empty, the SpriteRenderer on this object.")]
         [SerializeField] private SpriteRenderer spriteRenderer;
 
         private Health health;
