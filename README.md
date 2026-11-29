@@ -135,7 +135,7 @@ Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1
 
 ### Enemy (Enemy.prefab)
 
-- Layer `Enemy`. Root components: Rigidbody2D (Dynamic, gravity scale 0, linear damping 0.5, Interpolate, Continuous, rotation frozen), CircleCollider2D (radius 0.5, material Bouncy so slung enemies bank off walls), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage.
+- Layer `Enemy`. Root components: Rigidbody2D (Dynamic, gravity scale 0, linear damping 0.1 (script/Unity default 0), angular damping 0.05, Interpolate, Continuous, rotation frozen), CircleCollider2D (radius 0.5, material Bouncy so slung enemies bank off walls), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage.
 - Child `Visual` (layer Enemy, scale 1): SpriteRenderer (Circle, red, sorting order 0). `KnockOut.spriteRenderer` points at it, so the knock-out tint applies to the body sprite.
 - Child `HealthBar` (HealthBar component) at local (0, 0.8) with two Square sprite children: `Background` (dark grey, scale 1 x 0.15, sorting order 1) and `Fill` (green, scale 1 x 0.15, sorting order 2). The fill's X scale is the health fraction and it stays anchored to the left edge. The bar never rotates. No numbers.
 - Linear damping (on the Rigidbody2D) is what makes knockback die down; turn it down for a more billiard-ball-like slide.
@@ -174,7 +174,7 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 | EnemyMovement | `separationRadius` | 1.2 | Range of the push away from other enemies |
 | EnemyMovement | `separationWeight` | 1 | Strength of that push relative to seeking |
 | EnemyMovement | `enemyMask` | Enemy | Layers counted for separation (Nothing = this) |
-| Rigidbody2D | `linearDamping` | 0.5 | How fast knockback / sling motion decays |
+| Rigidbody2D | `linearDamping` | 0.1 | How fast knockback / sling motion decays |
 | EnemySpawner | `count` | 5 | Enemies spawned |
 | EnemySpawner | `areaCenter` / `areaSize` | (0, 0) / (15, 8); Level01: (0, 0) / (51, 28) | Spawn rectangle (enemy centers) |
 | EnemySpawner | `clearanceRadius` | 0.6 | Free radius required at a spawn point |
@@ -195,7 +195,7 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 
 | Field | Default | Meaning |
 |---|---|---|
-| `radius` | 1.5 | Hit area radius around the player, units |
+| `radius` | 3 (script default 1.5) | Hit area radius around the player, units (the flash is 6 units across) |
 | `damage` | 10 | Damage per target per hit (enemy: 100 health, knock-out at 5 in one hit, so every quick hit knocks out) |
 | `knockbackImpulse` | 2 | Impulse on each target's Rigidbody2D, N·s (2 u/s on a mass-1 body) |
 | `cooldown` | 0.4 | Seconds between hits |
@@ -223,11 +223,11 @@ Scripts in `Assets/Scripts/Tether/`:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `tipSpeed` | 25 | Speed of the tip shooting out, units/s |
+| `tipSpeed` | 50 (script default 25) | Speed of the tip shooting out, units/s |
 | `maxDistance` | 5 | Grab reach, units: distance the tip travels before reeling back without a grab |
 | `ropeLength` | 5 | Rope length while grabbing, units: the joint's max distance whatever the grab distance (a body grabbed farther is pulled in to it) |
 | `reelSpeed` | 30 | Speed of the tip reeling back, units/s |
-| `fastSpeedThreshold` | 3.5 | Above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect. With a 5-unit rope and a knocked-out enemy (mass 1, linear damping 0.5), circling swings peak at about 5.7-6.4 u/s, and a straight drag at full player speed reaches about 5.9 u/s when the rope snaps taut |
+| `fastSpeedThreshold` | 3.5 | Above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect. With a 5-unit rope and a knocked-out enemy (mass 1), circling swings peak at about 5.7-6.4 u/s, and a straight drag at full player speed reaches about 5.9 u/s when the rope snaps taut (both measured with enemy linear damping 0.5; the prefab now uses 0.1, so swings can be faster) |
 | `damageFactor` | 1 | Damage = factor * mass * impact speed (x the throw multiplier) |
 | `tipHitMask` | Default, Obstacle, Enemy (prefab; script default Everything) | Layers the tip can hit (the player's own colliders are always skipped) |
 | `lineColor` | white | Tether line color |
