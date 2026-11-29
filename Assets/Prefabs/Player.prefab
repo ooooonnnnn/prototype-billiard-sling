@@ -132,7 +132,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ac6f8118aff08a648a4bb3df47621d2c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.PlayerQuickHit
-  radius: 1.5
+  radius: 3
   damage: 10
   knockbackImpulse: 2
   cooldown: 0.4
@@ -272,7 +272,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5b8b6edab4fe5034cbe22f88d9c06093, type: 3}
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.Tether
-  tipSpeed: 25
+  tipSpeed: 50
   maxDistance: 5
   reelSpeed: 30
   fastSpeedThreshold: 3.5
