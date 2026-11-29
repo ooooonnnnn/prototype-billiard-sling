@@ -204,7 +204,7 @@ Scripts in `Assets/Scripts/Tether/`:
 | `tipSpeed` | 25 | Speed of the tip shooting out, units/s |
 | `maxDistance` | 5 | Tether radius, units: distance the tip travels before reeling back, and the rope length (max distance) while attached |
 | `reelSpeed` | 30 | Speed of the tip reeling back, units/s |
-| `fastSpeedThreshold` | 3.5 | Above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect. Swinging a knocked-out enemy (mass 1, damping 2) by circling peaks at about 4.5 u/s; plain dragging stays below 3.5 |
+| `fastSpeedThreshold` | 3.5 | Above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect. With the 5-unit rope and a knocked-out enemy (mass 1, linear damping 0.5), circling swings peak at about 5.7-6.4 u/s, and a straight drag at full player speed reaches about 5.9 u/s when the rope snaps taut |
 | `damageFactor` | 1 | Damage = factor * mass * impact speed (x the throw multiplier) |
 | `tipHitMask` | Default, Obstacle, Enemy (prefab; script default Everything) | Layers the tip can hit (the player's own colliders are always skipped) |
 | `lineColor` | white | Tether line color |
