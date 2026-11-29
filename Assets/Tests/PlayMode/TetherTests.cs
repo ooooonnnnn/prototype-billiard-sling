@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -41,6 +42,15 @@ namespace BilliardSling.Tests
             body.freezeRotation = true;
             player.AddComponent<CircleCollider2D>().radius = 0.5f;
             return player.AddComponent<Tether>();
+        }
+
+        /// <summary>Sets the tether's serialized rope length (private field, no runtime setter).</summary>
+        private static void SetRopeLength(Tether tether, float ropeLength)
+        {
+            FieldInfo field = typeof(Tether).GetField("ropeLength", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.IsNotNull(field, "Tether.ropeLength field not found");
+            field.SetValue(tether, ropeLength);
+            Assert.AreEqual(ropeLength, tether.RopeLength, Tolerance);
         }
 
         private Rigidbody2D CreateBody(string name, Vector2 position, float mass = 1f)
@@ -101,6 +111,8 @@ namespace BilliardSling.Tests
         public IEnumerator TipRetractsAtMaxDistance()
         {
             Tether tether = CreatePlayer(Vector2.zero);
+            SetRopeLength(tether, 2f); // the rope length must not limit the reach
+            Assert.AreNotEqual(tether.RopeLength, tether.MaxDistance, "test premise");
             yield return new WaitForFixedUpdate();
 
             tether.Press(Origin + new Vector2(10f, 0f));
@@ -184,28 +196,39 @@ namespace BilliardSling.Tests
         // ---------- grabbing ----------
 
         [UnityTest]
-        public IEnumerator GrabAtCloseRangeUsesSlackRopeOfMaxDistance()
+        public IEnumerator GrabInsideRopeLengthLeavesRopeSlack()
         {
-            yield return GrabAndFling(1.5f);
+            yield return GrabAndFling(1.5f, 3f);
         }
 
         [UnityTest]
-        public IEnumerator GrabAtFarRangeUsesSlackRopeOfMaxDistance()
+        public IEnumerator GrabBeyondRopeLengthPullsBodyInToRopeLength()
         {
-            yield return GrabAndFling(4f);
+            yield return GrabAndFling(4f, 3f);
+        }
+
+        [UnityTest]
+        public IEnumerator RopeLongerThanGrabReach()
+        {
+            yield return GrabAndFling(4f, 7f);
         }
 
         /// <summary>
-        /// Grab a body <paramref name="grabDistance"/> away: the joint length is the tether's max distance
-        /// regardless, the rope is slack until then, and flinging the body outward stops it at max distance.
+        /// Grab a body <paramref name="grabDistance"/> away (within max distance) with the rope length set to
+        /// <paramref name="ropeLength"/> (not the max distance): the joint length is the rope length regardless
+        /// of the grab distance. Grabbed inside the rope length the rope is slack; grabbed beyond it the body
+        /// is pulled in to the rope length. Flinging the body outward stops it at the rope length.
         /// </summary>
-        private IEnumerator GrabAndFling(float grabDistance)
+        private IEnumerator GrabAndFling(float grabDistance, float ropeLength)
         {
             Tether tether = CreatePlayer(Vector2.zero);
+            SetRopeLength(tether, ropeLength);
             TestGrabbable target = CreateGrabbable(new Vector2(grabDistance, 0f));
             Rigidbody2D body = target.Body;
             Rigidbody2D playerBody = tether.GetComponent<Rigidbody2D>();
             Assert.Less(grabDistance, tether.MaxDistance - 0.5f, "test premise: grab well inside max distance");
+            Assert.Greater(Mathf.Abs(ropeLength - tether.MaxDistance), 0.5f, "test premise: rope length differs from max distance");
+            Assert.Greater(Mathf.Abs(ropeLength - grabDistance), 0.5f, "test premise: grab clearly inside or beyond the rope length");
 
             yield return ShootAndAttach(tether, target);
 
@@ -215,14 +238,25 @@ namespace BilliardSling.Tests
             Assert.IsNotNull(joint);
             Assert.AreSame(body, joint.connectedBody);
             Assert.IsTrue(joint.maxDistanceOnly);
-            Assert.AreEqual(tether.MaxDistance, joint.distance, Tolerance, "joint length is not the tether max distance");
+            Assert.AreEqual(ropeLength, joint.distance, Tolerance, "joint length is not the rope length");
 
-            // Slack: nothing pulls the body in to the grab point or out to the rope length.
             yield return Steps(10);
-            Assert.AreEqual(grabDistance, Vector2.Distance(playerBody.position, body.position), 0.01f, "slack rope moved the body");
-            Assert.Less(body.linearVelocity.magnitude, 0.01f, "slack rope pulled the body");
+            float rested = Vector2.Distance(playerBody.position, body.position);
+            if (grabDistance < ropeLength)
+            {
+                // Slack: nothing pulls the body in to the grab point or out to the rope length.
+                Assert.AreEqual(grabDistance, rested, 0.01f, "slack rope moved the body");
+                Assert.Less(body.linearVelocity.magnitude, 0.01f, "slack rope pulled the body");
+            }
+            else
+            {
+                // Grabbed beyond the rope: pulled in to the rope length, not past it.
+                Assert.AreEqual(ropeLength, rested, 0.05f, "body not pulled in to the rope length");
+                Assert.Less(body.linearVelocity.magnitude, 5f, "pull-in was explosive");
+                Assert.Less(playerBody.linearVelocity.magnitude, 5f, "pull-in was explosive");
+            }
 
-            // Fling the body away: it goes out to max distance but the joint never lets it get farther.
+            // Fling the body away: it goes out to the rope length but the joint never lets it get farther.
             body.linearVelocity = new Vector2(10f, 6f);
             float farthest = 0f;
             for (int i = 0; i < 50; i++)
@@ -230,8 +264,8 @@ namespace BilliardSling.Tests
                 yield return new WaitForFixedUpdate();
                 farthest = Mathf.Max(farthest, Vector2.Distance(playerBody.position, body.position));
             }
-            Assert.LessOrEqual(farthest, tether.MaxDistance + 0.1f, "joint let the body get past max distance");
-            Assert.Greater(farthest, tether.MaxDistance - 0.1f, "rope went taut before max distance");
+            Assert.LessOrEqual(farthest, ropeLength + 0.1f, "joint let the body get past the rope length");
+            Assert.Greater(farthest, ropeLength - 0.1f, "rope went taut before the rope length");
             Assert.Greater(playerBody.linearVelocity.magnitude, 0.1f, "body did not pull the player along");
 
             tether.Release();
