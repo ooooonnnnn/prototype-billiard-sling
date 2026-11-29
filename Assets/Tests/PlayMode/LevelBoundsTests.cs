@@ -12,6 +12,8 @@ namespace BilliardSling.Tests
         private const float Tolerance = 0.02f;
         private const float DesignAspect = 16f / 9f;
         private const float PlayerRadius = 0.5f;
+        // Physics steps to drive from the spawn into a wall: the farthest wall is ~26 units away at 6 u/s (~4.4 s).
+        private const int WallSteps = 400;
 
         private PlayerMovement movement;
         private Rigidbody2D body;
@@ -105,25 +107,25 @@ namespace BilliardSling.Tests
             float inYb = WallBounds("Wall_Bottom").max.y + PlayerRadius;
 
             float maxX = float.MinValue;
-            yield return DriveInto(Vector2.zero, new Vector2(30f, 0f), 150, p => maxX = Mathf.Max(maxX, p.x));
+            yield return DriveInto(Vector2.zero, new Vector2(100f, 0f), WallSteps, p => maxX = Mathf.Max(maxX, p.x));
             Assert.LessOrEqual(maxX, inX + Tolerance, "passed through right wall");
             Assert.AreEqual(inX, maxX, 0.05f, "did not reach right wall");
             yield return AssertRestsAt(new Vector2(inX, 0f), "right wall");
 
             float minX = float.MaxValue;
-            yield return DriveInto(Vector2.zero, new Vector2(-30f, 0f), 150, p => minX = Mathf.Min(minX, p.x));
+            yield return DriveInto(Vector2.zero, new Vector2(-100f, 0f), WallSteps, p => minX = Mathf.Min(minX, p.x));
             Assert.GreaterOrEqual(minX, inXl - Tolerance, "passed through left wall");
             Assert.AreEqual(inXl, minX, 0.05f, "did not reach left wall");
             yield return AssertRestsAt(new Vector2(inXl, 0f), "left wall");
 
             float maxY = float.MinValue;
-            yield return DriveInto(Vector2.zero, new Vector2(0f, 30f), 150, p => maxY = Mathf.Max(maxY, p.y));
+            yield return DriveInto(Vector2.zero, new Vector2(0f, 100f), WallSteps, p => maxY = Mathf.Max(maxY, p.y));
             Assert.LessOrEqual(maxY, inY + Tolerance, "passed through top wall");
             Assert.AreEqual(inY, maxY, 0.05f, "did not reach top wall");
             yield return AssertRestsAt(new Vector2(0f, inY), "top wall");
 
             float minY = float.MaxValue;
-            yield return DriveInto(Vector2.zero, new Vector2(0f, -30f), 150, p => minY = Mathf.Min(minY, p.y));
+            yield return DriveInto(Vector2.zero, new Vector2(0f, -100f), WallSteps, p => minY = Mathf.Min(minY, p.y));
             Assert.GreaterOrEqual(minY, inYb - Tolerance, "passed through bottom wall");
             Assert.AreEqual(inYb, minY, 0.05f, "did not reach bottom wall");
             yield return AssertRestsAt(new Vector2(0f, inYb), "bottom wall");
