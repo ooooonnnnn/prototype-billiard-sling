@@ -10,7 +10,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Level obstacles** — Level01 is enclosed by walls along the edges of the screen and has four static obstacles (two boxes, two circles) to bank off and take cover behind.
 - **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (dark blue, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
 - **Quick hit** (disabled) — the `PlayerQuickHit` component is disabled on the Player prefab, so it never fires (left click now belongs to the tether); the code, the `Flash` child and the tuned values are kept. When enabled, left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
-- **Tether / sling** — hold LMB to shoot a tether toward the cursor. It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is fast it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
+- **Tether / sling** — hold LMB to shoot a tether; it aims itself (not at the cursor): at the closest enemy within reach, else the closest other grabbable within reach, else the closest enemy anywhere (see [Tether](#tether-on-the-player) for the full rules). It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is fast it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
 - **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
 
 ## Controls
@@ -18,7 +18,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 | Input | Action |
 |---|---|
 | Mouse position | Player moves toward the point under the cursor |
-| Hold LMB | Shoot the tether toward the cursor; while attached, swing the target by moving |
+| Hold LMB | Shoot the tether at the auto-aimed target (cursor not used; no target = no shot); while attached, swing the target by moving |
 | Release LMB | Reel the tether back, or throw the attached target |
 | Right mouse button | Nothing |
 
@@ -41,7 +41,7 @@ Assets/
     Enemy/KnockOut.cs         knock-out state, timer, dark blue tint, KnockedOut / Recovered events
     Enemy/EnemySpawner.cs     spawns N enemies at random free points on level start
     Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy") and mask helpers
-    Tether/                   Tether, TetherMouseInput, SlingDamage, throw-effect strategy
+    Tether/                   Tether, TetherAutoAim, TetherMouseInput, SlingDamage, throw-effect strategy
   Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
   Prefabs/ObstacleBox.prefab     gray square (Visual), BoxCollider2D, Obstacle layer (walls + box obstacles)
   Prefabs/ObstacleCircle.prefab  gray circle (Visual), CircleCollider2D, Obstacle layer
@@ -88,7 +88,7 @@ Every prefab separates physics/logic from visuals:
 
 | Prefab | Root (scale always 1) | `Visual` child (SpriteRenderer) | Other children |
 |---|---|---|---|
-| Player | Rigidbody2D, CircleCollider2D (r 0.5), PlayerMovement, PlayerQuickHit (disabled), LineRenderer, Tether, TetherMouseInput | Circle, light blue, scale 1 | `Flash` |
+| Player | Rigidbody2D, CircleCollider2D (r 0.5), PlayerMovement, PlayerQuickHit (disabled), LineRenderer, Tether, TetherAutoAim, TetherMouseInput | Circle, light blue, scale 1 | `Flash` |
 | Enemy | Rigidbody2D, CircleCollider2D (r 0.5), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage | Circle, red, scale 1 | `HealthBar` |
 | Grabbable | Rigidbody2D, BoxCollider2D (size 1 x 1), InanimateGrabbable, SlingDamage | Square, ochre, scale 1 | |
 | ObstacleBox | BoxCollider2D (size 1 x 1) | Square, grey, scale 1 | |
@@ -124,7 +124,7 @@ Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1
 
 ### Player (Player.prefab)
 
-- Tag `Player`. Root components: Rigidbody2D (Dynamic, gravity scale 0, no damping, Interpolate, Continuous collision, rotation frozen), CircleCollider2D (radius 0.5, `Player` physics material), PlayerMovement, PlayerQuickHit (component disabled), LineRenderer, Tether, TetherMouseInput. Children: `Visual` (SpriteRenderer: Circle, light blue, sorting order 0, scale 1) and `Flash` (quick-hit flash, see below).
+- Tag `Player`. Root components: Rigidbody2D (Dynamic, gravity scale 0, no damping, Interpolate, Continuous collision, rotation frozen), CircleCollider2D (radius 0.5, `Player` physics material), PlayerMovement, PlayerQuickHit (component disabled), LineRenderer, Tether, TetherAutoAim, TetherMouseInput. Children: `Visual` (SpriteRenderer: Circle, light blue, sorting order 0, scale 1) and `Flash` (quick-hit flash, see below).
 - `PlayerMovement` runs in `FixedUpdate`. Each step it computes a desired velocity toward the target (full `maxSpeed`, scaled down linearly inside `arrivalRadius`, zero inside `stopRadius`) and applies an impulse that moves the current velocity toward it by at most `acceleration * fixedDeltaTime`. Because the desired velocity never exceeds `maxSpeed`, the steering never pushes the player past `maxSpeed`; if something else (a collision) does, steering brings it back down at the acceleration rate.
 - Tests (and only tests) can replace the cursor target with `SetTargetOverride(Vector2?)`; `null` goes back to the cursor.
 
@@ -211,7 +211,7 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 
 ### Tether (on the Player)
 
-Setup: Player.prefab has `Tether`, `TetherMouseInput` and a `LineRenderer` (material URP `Sprite-Unlit-Default`, width 0.05, sorting order 1, disabled until used). Enemy.prefab has `BaseEnemyThrowEffectSource` and `SlingDamage` next to its `Enemy` (IGrabbable).
+Setup: Player.prefab has `Tether`, `TetherAutoAim`, `TetherMouseInput` and a `LineRenderer` (material URP `Sprite-Unlit-Default`, width 0.05, sorting order 1, disabled until used). Enemy.prefab has `BaseEnemyThrowEffectSource` and `SlingDamage` next to its `Enemy` (IGrabbable).
 
 Scripts in `Assets/Scripts/Tether/`:
 
@@ -221,7 +221,15 @@ Scripts in `Assets/Scripts/Tether/`:
   - **Attached**: hitting an `IGrabbable` with `CanBeGrabbed == true` calls `OnGrabbed()` and adds a `DistanceJoint2D` on the player connected to `Body` (centre to centre, `maxDistanceOnly`, length = `ropeLength` whatever the grab distance, collision between the two enabled): a slack rope, so a body grabbed closer than `ropeLength` is not pulled until the player moves away and the rope goes taut. A body grabbed farther than `ropeLength` (possible when `ropeLength < maxDistance`) is pulled in to `ropeLength` at once: in Level01 with `ropeLength` 2 and a grab at 4.5, the two bodies close the gap in 4 physics steps (about 0.6 units per step) and end with no leftover velocity, so the snap does not fling anything. The line now goes player -> grabbed body. If the body is destroyed while attached, the tether just goes idle.
   - **Throw**: releasing LMB while attached destroys the joint and calls `OnReleased()`; the body keeps its velocity. If it is faster than `fastSpeedThreshold` at that moment, the tether gets an `IThrowEffectSource` from the grabbable's GameObject and applies its `IThrowEffect`.
   - Line: the `LineRenderer` (2 points, world space) is shown while not idle. **Fast indication:** the line uses `fastLineColor` instead of `lineColor` while the grabbed body is faster than `fastSpeedThreshold`.
-- `TetherMouseInput` — calls `Press(cursor world point)` on LMB down and `Release()` on LMB up (`Mouse.current.leftButton`); RMB does nothing. Tests leave it off.
+- `TetherAutoAim` — picks the tether's target; the cursor is not used for aiming. `TryGetAimPoint(out Vector2)` is evaluated once at press time, from the player's Rigidbody2D position, and the tip then flies in that fixed direction as before (the target may move away meanwhile). Definitions: *enemy* = any object with an `Enemy` component (conscious, knocked out or dead alike); *grabbable* = any other `IGrabbable` (found through the interface with `FindObjectsByType`, no layer needed; an `IGrabbable` on a GameObject that also has an `Enemy` counts as that enemy); *in range* = target centre (its `Body` position, else its transform) within the tether's `maxDistance` of the player (inclusive); *closest* = smallest distance to that centre. No line-of-sight check, and `CanBeGrabbed` is not consulted (a conscious enemy can be the target; the tip then reels back off it). Rules, in order:
+  1. an enemy in range -> the closest enemy;
+  2. else a grabbable in range -> the closest grabbable;
+  3. else -> the closest enemy (any distance);
+  4. no enemies at all -> the closest grabbable (any distance);
+  5. nothing at all -> no target: the press does nothing (the tether does not fire).
+
+  The rules alone are also available as the static `TryChoose(from, range, enemyCentres, grabbableCentres, out aimPoint)`. No tunables.
+- `TetherMouseInput` — on LMB down calls `Press(aim point)` with `TetherAutoAim`'s choice (no press when there is no target); `Release()` on LMB up (`Mouse.current.leftButton`); RMB does nothing. Requires `TetherAutoAim`. Tests leave it off.
 - `SlingDamage` — on the grabbed body's Rigidbody2D GameObject; the tether adds it on the first grab if it is missing and sets its threshold and damage factor on every grab. The body is *armed* while held, and after a throw that was faster than the threshold, until the first physics step its speed is at or below the threshold (that also ends the throw effect: damage multiplier back to 1). A slow throw is not armed. While armed and faster than the threshold (speed going into the physics step), `OnCollisionEnter2D` with any collider that has an `IDamageable` (in its parents) deals `damageFactor * DamageMultiplier * mass * |relative velocity|` — once per contact (only on contact start).
 - Throw effect (strategy pattern): `IThrowEffect.Apply(Rigidbody2D body, SlingDamage sling)` and `IThrowEffectSource { IThrowEffect ThrowEffect }`. Each enemy subtype gets a source component; the base enemy uses `BaseEnemyThrowEffectSource` -> `DoubleSpeedAndDamageThrowEffect` (velocity x2, `DamageMultiplier` x2). No source on the target = no effect.
 
@@ -311,3 +319,11 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - the tether grabs an InanimateGrabbable (joint to its body, held), releases it, and it stays grabbable;
 - a fast held grabbable hitting an IDamageable deals one hit of factor * mass * speed (two masses, two speeds);
 - a fast throw applies no effect (velocity not doubled, multiplier stays 1) but is armed and deals one hit of mass * speed.
+
+`TetherAutoAimTests.cs` (real `Enemy` objects built in code with AI off, test-only `TestGrabbable`s; objects built far from the origin, and any enemy/grabbable already in the scene is deactivated for the test and restored after):
+
+- an enemy in range wins over a closer grabbable; the closest of several enemies in range is chosen; a knocked-out enemy still counts as an enemy;
+- no enemy in range: the closest grabbable in range; nothing in range: the closest enemy, even with a grabbable closer than it;
+- no enemies: the closest grabbable at any distance; nothing at all: no target and the tether stays idle;
+- pressing at the chosen point grabs that grabbable;
+- the static rules on plain lists, incl. a target exactly at `maxDistance` counting as in range.
