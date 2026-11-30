@@ -9,7 +9,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Player movement** — the player (blue circle) follows the mouse cursor. Fast acceleration, low top speed, slows down on approach and settles on the cursor without jittering or orbiting.
 - **Level obstacles** — Level01 is enclosed by walls along the edges of the screen and has four static obstacles (two boxes, two circles) to bank off and take cover behind.
 - **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (dark blue, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
-- **Quick hit** — left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
+- **Quick hit** (disabled) — the `PlayerQuickHit` component is disabled on the Player prefab, so left click does nothing; the code, the `Flash` child and the tuned values are kept. When enabled, left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
 - **Tether / sling** — hold RMB to shoot a tether toward the cursor. It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is fast it is damaging (momentum-based damage) and the line turns red. Release RMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
 
 ## Controls
@@ -17,7 +17,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 | Input | Action |
 |---|---|
 | Mouse position | Player moves toward the point under the cursor |
-| Left mouse button | Quick hit around the player (ignored while on cooldown) |
+| Left mouse button | Nothing (the quick hit is disabled) |
 | Hold RMB | Shoot the tether toward the cursor; while attached, swing the target by moving |
 | Release RMB | Reel the tether back, or throw the attached target |
 
@@ -29,7 +29,7 @@ Assets/
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Player/PlayerMovement.cs  cursor-following steering on the player's Rigidbody2D
-    Player/PlayerQuickHit.cs  left-click AoE hit: damage, knockback, white flash, cooldown
+    Player/PlayerQuickHit.cs  left-click AoE hit: damage, knockback, white flash, cooldown (disabled on the prefab)
     Combat/IDamageable.cs     shared contract: anything that takes damage
     Combat/IGrabbable.cs      shared contract: anything the tether can grab
     Combat/Health.cs          hit points (IDamageable), Damaged / Died events
@@ -84,7 +84,7 @@ Every prefab separates physics/logic from visuals:
 
 | Prefab | Root (scale always 1) | `Visual` child (SpriteRenderer) | Other children |
 |---|---|---|---|
-| Player | Rigidbody2D, CircleCollider2D (r 0.5), PlayerMovement, PlayerQuickHit, LineRenderer, Tether, TetherMouseInput | Circle, light blue, scale 1 | `Flash` |
+| Player | Rigidbody2D, CircleCollider2D (r 0.5), PlayerMovement, PlayerQuickHit (disabled), LineRenderer, Tether, TetherMouseInput | Circle, light blue, scale 1 | `Flash` |
 | Enemy | Rigidbody2D, CircleCollider2D (r 0.5), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage | Circle, red, scale 1 | `HealthBar` |
 | ObstacleBox | BoxCollider2D (size 1 x 1) | Square, grey, scale 1 | |
 | ObstacleCircle | CircleCollider2D (r 0.5) | Circle, grey, scale 1 | |
@@ -119,7 +119,7 @@ Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1
 
 ### Player (Player.prefab)
 
-- Tag `Player`. Root components: Rigidbody2D (Dynamic, gravity scale 0, no damping, Interpolate, Continuous collision, rotation frozen), CircleCollider2D (radius 0.5, `Player` physics material), PlayerMovement, PlayerQuickHit, LineRenderer, Tether, TetherMouseInput. Children: `Visual` (SpriteRenderer: Circle, light blue, sorting order 0, scale 1) and `Flash` (quick-hit flash, see below).
+- Tag `Player`. Root components: Rigidbody2D (Dynamic, gravity scale 0, no damping, Interpolate, Continuous collision, rotation frozen), CircleCollider2D (radius 0.5, `Player` physics material), PlayerMovement, PlayerQuickHit (component disabled), LineRenderer, Tether, TetherMouseInput. Children: `Visual` (SpriteRenderer: Circle, light blue, sorting order 0, scale 1) and `Flash` (quick-hit flash, see below).
 - `PlayerMovement` runs in `FixedUpdate`. Each step it computes a desired velocity toward the target (full `maxSpeed`, scaled down linearly inside `arrivalRadius`, zero inside `stopRadius`) and applies an impulse that moves the current velocity toward it by at most `acceleration * fixedDeltaTime`. Because the desired velocity never exceeds `maxSpeed`, the steering never pushes the player past `maxSpeed`; if something else (a collision) does, steering brings it back down at the acceleration rate.
 - Tests (and only tests) can replace the cursor target with `SetTargetOverride(Vector2?)`; `null` goes back to the cursor.
 
@@ -182,8 +182,9 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 | EnemySpawner | `maxAttemptsPerEnemy` | 30 | Random tries per enemy |
 | EnemySpawner | `blockingMask` | Obstacle, Enemy | Layers a spawn point must not overlap (Nothing = these) |
 
-### Quick hit (PlayerQuickHit, on Player.prefab)
+### Quick hit (PlayerQuickHit, on Player.prefab) — disabled
 
+- **Disabled on the Player prefab; code kept.** The component is unchecked (`enabled = false`), so its `Update` never runs and left click does nothing; only `Awake` runs, which keeps the `Flash` renderer hidden. The script, the `Flash` child and all values below are unchanged; tick the component on the prefab to turn the quick hit back on. Its tests build their own player, so they still run.
 - Left mouse button (`Mouse.current.leftButton.wasPressedThisFrame`) calls `TryHit()`. If the previous hit was less than `cooldown` seconds ago nothing happens.
 - Otherwise it finds all colliders on `hitMask` (Enemy) overlapping a circle of `radius` around the player's Rigidbody2D (`Physics2D.OverlapCircle`). The player's own colliders are skipped. For each hit object, once even if it has several colliders:
   - its Rigidbody2D gets an impulse of `knockbackImpulse` directed from the player to it;
@@ -197,7 +198,7 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 |---|---|---|
 | `radius` | 3 (script default 1.5) | Hit area radius around the player, units (the flash is 6 units across) |
 | `damage` | 10 | Damage per target per hit (enemy: 100 health, knock-out at 5 in one hit, so every quick hit knocks out) |
-| `knockbackImpulse` | 2 | Impulse on each target's Rigidbody2D, N·s (2 u/s on a mass-1 body) |
+| `knockbackImpulse` | 0.2 (script default 2) | Impulse on each target's Rigidbody2D, N·s (1 u/s on a mass-0.2 enemy) |
 | `cooldown` | 0.4 | Seconds between hits |
 | `flashDuration` | 0.1 | Seconds the white flash is visible (alpha fades 1 → 0) |
 | `hitMask` | Enemy | Layers that can be hit |
