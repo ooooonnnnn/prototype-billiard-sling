@@ -4,22 +4,20 @@ using UnityEngine.InputSystem;
 namespace BilliardSling
 {
     /// <summary>
-    /// Drives the <see cref="Tether"/> from the left mouse button: press shoots toward the cursor,
-    /// release reels back / throws. Leave it off (tests) to drive the tether through Press/Release.
+    /// Drives the <see cref="Tether"/> from the left mouse button: press shoots toward the target
+    /// <see cref="TetherAutoAim"/> picks (nothing to aim at = no shot), release reels back / throws.
+    /// Leave it off (tests) to drive the tether through Press/Release.
     /// </summary>
-    [RequireComponent(typeof(Tether))]
+    [RequireComponent(typeof(Tether), typeof(TetherAutoAim))]
     public class TetherMouseInput : MonoBehaviour
     {
-        [Tooltip("Camera used to convert the cursor to a world point. Defaults to Camera.main.")]
-        [SerializeField] private Camera worldCamera;
-
         private Tether tether;
+        private TetherAutoAim autoAim;
 
         private void Awake()
         {
             tether = GetComponent<Tether>();
-            if (worldCamera == null)
-                worldCamera = Camera.main;
+            autoAim = GetComponent<TetherAutoAim>();
         }
 
         private void Update()
@@ -28,7 +26,7 @@ namespace BilliardSling
             if (mouse == null)
                 return;
 
-            if (mouse.leftButton.wasPressedThisFrame && MouseInput.TryGetWorldPosition(worldCamera, out Vector2 aim))
+            if (mouse.leftButton.wasPressedThisFrame && autoAim.TryGetAimPoint(out Vector2 aim))
                 tether.Press(aim);
             if (mouse.leftButton.wasReleasedThisFrame)
                 tether.Release();

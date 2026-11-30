@@ -16,6 +16,7 @@ GameObject:
   - component: {fileID: 6173417984393567564}
   - component: {fileID: 4088184165466171094}
   - component: {fileID: 2914317181728700278}
+  - component: {fileID: 6486265070639309589}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -295,7 +296,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9eeb7fc15de81174aa8da25dd9cd9110, type: 3}
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.TetherMouseInput
-  worldCamera: {fileID: 0}
+--- !u!114 &6486265070639309589
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6344108719200488200}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6e68102898dc46f199d5dc027670f767, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: BilliardSling::BilliardSling.TetherAutoAim
 --- !u!1 &7285813571810049483
 GameObject:
   m_ObjectHideFlags: 0
