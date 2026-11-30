@@ -16,7 +16,7 @@ namespace BilliardSling
     /// if it is faster than <see cref="FastSpeedThreshold"/>, gets its subtype's
     /// <see cref="IThrowEffect"/> (looked up through <see cref="IThrowEffectSource"/>).
     ///
-    /// Input is injected: <see cref="TetherMouseInput"/> calls Press/Release from the right mouse button,
+    /// Input is injected: <see cref="TetherMouseInput"/> calls Press/Release from the left mouse button,
     /// tests call them directly.
     /// </summary>
     [RequireComponent(typeof(Rigidbody2D), typeof(LineRenderer))]
