@@ -787,7 +787,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.EnemySpawner
   enemyPrefab: {fileID: 1899093684468711863, guid: a0202c4019248bf4191488b6043c3246, type: 3}
-  count: 5
+  count: 20
   areaCenter: {x: 0, y: 0}
   areaSize: {x: 51, y: 28}
   clearanceRadius: 0.6
