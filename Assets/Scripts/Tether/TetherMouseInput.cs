@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 namespace BilliardSling
 {
     /// <summary>
-    /// Drives the <see cref="Tether"/> from the right mouse button: press shoots toward the cursor,
+    /// Drives the <see cref="Tether"/> from the left mouse button: press shoots toward the cursor,
     /// release reels back / throws. Leave it off (tests) to drive the tether through Press/Release.
     /// </summary>
     [RequireComponent(typeof(Tether))]
@@ -28,9 +28,9 @@ namespace BilliardSling
             if (mouse == null)
                 return;
 
-            if (mouse.rightButton.wasPressedThisFrame && MouseInput.TryGetWorldPosition(worldCamera, out Vector2 aim))
+            if (mouse.leftButton.wasPressedThisFrame && MouseInput.TryGetWorldPosition(worldCamera, out Vector2 aim))
                 tether.Press(aim);
-            if (mouse.rightButton.wasReleasedThisFrame)
+            if (mouse.leftButton.wasReleasedThisFrame)
                 tether.Release();
         }
     }

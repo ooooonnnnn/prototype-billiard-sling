@@ -9,17 +9,17 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Player movement** — the player (blue circle) follows the mouse cursor. Fast acceleration, low top speed, slows down on approach and settles on the cursor without jittering or orbiting.
 - **Level obstacles** — Level01 is enclosed by walls along the edges of the screen and has four static obstacles (two boxes, two circles) to bank off and take cover behind.
 - **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (dark blue, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
-- **Quick hit** (disabled) — the `PlayerQuickHit` component is disabled on the Player prefab, so left click does nothing; the code, the `Flash` child and the tuned values are kept. When enabled, left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
-- **Tether / sling** — hold RMB to shoot a tether toward the cursor. It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is fast it is damaging (momentum-based damage) and the line turns red. Release RMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
+- **Quick hit** (disabled) — the `PlayerQuickHit` component is disabled on the Player prefab, so it never fires (left click now belongs to the tether); the code, the `Flash` child and the tuned values are kept. When enabled, left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
+- **Tether / sling** — hold LMB to shoot a tether toward the cursor. It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is fast it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
 
 ## Controls
 
 | Input | Action |
 |---|---|
 | Mouse position | Player moves toward the point under the cursor |
-| Left mouse button | Nothing (the quick hit is disabled) |
-| Hold RMB | Shoot the tether toward the cursor; while attached, swing the target by moving |
-| Release RMB | Reel the tether back, or throw the attached target |
+| Hold LMB | Shoot the tether toward the cursor; while attached, swing the target by moving |
+| Release LMB | Reel the tether back, or throw the attached target |
+| Right mouse button | Nothing |
 
 ## Project layout
 
@@ -184,7 +184,7 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 
 ### Quick hit (PlayerQuickHit, on Player.prefab) — disabled
 
-- **Disabled on the Player prefab; code kept.** The component is unchecked (`enabled = false`), so its `Update` never runs and left click does nothing; only `Awake` runs, which keeps the `Flash` renderer hidden. The script, the `Flash` child and all values below are unchanged; tick the component on the prefab to turn the quick hit back on. Its tests build their own player, so they still run.
+- **Disabled on the Player prefab; code kept.** The component is unchecked (`enabled = false`), so its `Update` never runs and the quick hit never fires (LMB now drives the tether; re-enabling it would make LMB do both); only `Awake` runs, which keeps the `Flash` renderer hidden. The script, the `Flash` child and all values below are unchanged; tick the component on the prefab to turn the quick hit back on. Its tests build their own player, so they still run.
 - Left mouse button (`Mouse.current.leftButton.wasPressedThisFrame`) calls `TryHit()`. If the previous hit was less than `cooldown` seconds ago nothing happens.
 - Otherwise it finds all colliders on `hitMask` (Enemy) overlapping a circle of `radius` around the player's Rigidbody2D (`Physics2D.OverlapCircle`). The player's own colliders are skipped. For each hit object, once even if it has several colliders:
   - its Rigidbody2D gets an impulse of `knockbackImpulse` directed from the player to it;
@@ -212,11 +212,11 @@ Scripts in `Assets/Scripts/Tether/`:
 
 - `Tether` — state machine `Idle -> Extending -> (Retracting | Attached) -> Idle`, stepped in `FixedUpdate`. Input is injected: `Press(Vector2 aimWorld)` / `Release()`.
   - **Extending**: the tip leaves the player's position at press time in the aim direction at `tipSpeed`. Every physics step a raycast covers exactly the segment the tip travels that step (so thin colliders are never skipped), ignoring the player's own colliders and triggers, against `tipHitMask`.
-  - **Reel back** (`Retracting`, tip moves to the player at `reelSpeed`, then `Idle`) when RMB is released, when the tip has travelled `maxDistance`, or when it hits a collider whose `IGrabbable` (looked up with `GetComponentInParent`) is missing or has `CanBeGrabbed == false` (obstacles, walls, conscious enemies, anything else).
+  - **Reel back** (`Retracting`, tip moves to the player at `reelSpeed`, then `Idle`) when LMB is released, when the tip has travelled `maxDistance`, or when it hits a collider whose `IGrabbable` (looked up with `GetComponentInParent`) is missing or has `CanBeGrabbed == false` (obstacles, walls, conscious enemies, anything else).
   - **Attached**: hitting an `IGrabbable` with `CanBeGrabbed == true` calls `OnGrabbed()` and adds a `DistanceJoint2D` on the player connected to `Body` (centre to centre, `maxDistanceOnly`, length = `ropeLength` whatever the grab distance, collision between the two enabled): a slack rope, so a body grabbed closer than `ropeLength` is not pulled until the player moves away and the rope goes taut. A body grabbed farther than `ropeLength` (possible when `ropeLength < maxDistance`) is pulled in to `ropeLength` at once: in Level01 with `ropeLength` 2 and a grab at 4.5, the two bodies close the gap in 4 physics steps (about 0.6 units per step) and end with no leftover velocity, so the snap does not fling anything. The line now goes player -> grabbed body. If the body is destroyed while attached, the tether just goes idle.
-  - **Throw**: releasing RMB while attached destroys the joint and calls `OnReleased()`; the body keeps its velocity. If it is faster than `fastSpeedThreshold` at that moment, the tether gets an `IThrowEffectSource` from the grabbable's GameObject and applies its `IThrowEffect`.
+  - **Throw**: releasing LMB while attached destroys the joint and calls `OnReleased()`; the body keeps its velocity. If it is faster than `fastSpeedThreshold` at that moment, the tether gets an `IThrowEffectSource` from the grabbable's GameObject and applies its `IThrowEffect`.
   - Line: the `LineRenderer` (2 points, world space) is shown while not idle. **Fast indication:** the line uses `fastLineColor` instead of `lineColor` while the grabbed body is faster than `fastSpeedThreshold`.
-- `TetherMouseInput` — calls `Press(cursor world point)` on RMB down and `Release()` on RMB up (`Mouse.current.rightButton`). Tests leave it off.
+- `TetherMouseInput` — calls `Press(cursor world point)` on LMB down and `Release()` on LMB up (`Mouse.current.leftButton`); RMB does nothing. Tests leave it off.
 - `SlingDamage` — on the grabbed body's Rigidbody2D GameObject; the tether adds it on the first grab if it is missing and sets its threshold and damage factor on every grab. The body is *armed* while held, and after a throw that was faster than the threshold, until the first physics step its speed is at or below the threshold (that also ends the throw effect: damage multiplier back to 1). A slow throw is not armed. While armed and faster than the threshold (speed going into the physics step), `OnCollisionEnter2D` with any collider that has an `IDamageable` (in its parents) deals `damageFactor * DamageMultiplier * mass * |relative velocity|` — once per contact (only on contact start).
 - Throw effect (strategy pattern): `IThrowEffect.Apply(Rigidbody2D body, SlingDamage sling)` and `IThrowEffectSource { IThrowEffect ThrowEffect }`. Each enemy subtype gets a source component; the base enemy uses `BaseEnemyThrowEffectSource` -> `DoubleSpeedAndDamageThrowEffect` (velocity x2, `DamageMultiplier` x2). No source on the target = no effect.
 
@@ -269,7 +269,7 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 
 `TetherTests.cs` (test-only `TestGrabbable` and the shared `TestDamageable`; objects built far from the origin):
 
-- tip stops exactly at `maxDistance`, reels back and goes idle; releasing RMB mid-flight reels back;
+- tip stops exactly at `maxDistance`, reels back and goes idle; releasing LMB mid-flight reels back;
 - tip stops on a wall thinner than one step (no tunneling) and reels back; tip stops on an ungrabbable target without grabbing it;
 - the tip's reach is `maxDistance` even with a different `ropeLength` (set through reflection in the tests);
 - grabs a grabbable at 1.5 units with `ropeLength` 3, at 4 with `ropeLength` 3 and at 4 with `ropeLength` 7 (`maxDistance` 5; OnGrabbed, joint length = `ropeLength` every time, max-distance-only): grabbed inside the rope length the rope is slack (the body stays put), grabbed beyond it the body is pulled in to `ropeLength` without a violent snap; when flung outward the body goes out to `ropeLength` but never past it; release removes the joint and calls OnReleased;
