@@ -280,7 +280,7 @@ MonoBehaviour:
   damageFactor: 1
   tipHitMask:
     serializedVersion: 2
-    m_Bits: 193
+    m_Bits: 449
   lineColor: {r: 1, g: 1, b: 1, a: 1}
   fastLineColor: {r: 1, g: 0.3, b: 0.2, a: 1}
 --- !u!114 &2914317181728700278
