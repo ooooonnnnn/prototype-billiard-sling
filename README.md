@@ -11,6 +11,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (dark blue, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
 - **Quick hit** — left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
 - **Tether / sling** — hold RMB to shoot a tether toward the cursor. It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is fast it is damaging (momentum-based damage) and the line turns red. Release RMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
+- **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
 
 ## Controls
 
@@ -32,6 +33,7 @@ Assets/
     Player/PlayerQuickHit.cs  left-click AoE hit: damage, knockback, white flash, cooldown
     Combat/IDamageable.cs     shared contract: anything that takes damage
     Combat/IGrabbable.cs      shared contract: anything the tether can grab
+    Combat/InanimateGrabbable.cs  always-grabbable plain object (IGrabbable, no health/AI/throw effect)
     Combat/Health.cs          hit points (IDamageable), Damaged / Died events
     Combat/HealthBar.cs       world-space bar: fill quad scaled by health fraction
     Enemy/Enemy.cs            wires the enemy parts, IGrabbable, despawn after death
@@ -44,6 +46,7 @@ Assets/
   Prefabs/ObstacleBox.prefab     gray square (Visual), BoxCollider2D, Obstacle layer (walls + box obstacles)
   Prefabs/ObstacleCircle.prefab  gray circle (Visual), CircleCollider2D, Obstacle layer
   Prefabs/Enemy.prefab           physics + logic on the root, sprite on child "Visual", HealthBar child
+  Prefabs/Grabbable.prefab       ochre square (Visual), BoxCollider2D, dynamic body, Grabbable layer
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
@@ -58,6 +61,7 @@ Assets/
 - **Player** — prefab instance at the origin.
 - **EnemySpawner** — spawns the enemies on start (see Enemy below).
 - **Level** — parent of all walls and obstacles (see below).
+- **Grabbables** — parent of the four inanimate grabbables (see [Inanimate grabbables](#inanimate-grabbables-grabbableprefab)). Not under `Level`: `LevelBoundsTests` requires every collider under `Level` to be a static Obstacle.
 
 ### Level geometry (Level01)
 
@@ -86,6 +90,7 @@ Every prefab separates physics/logic from visuals:
 |---|---|---|---|
 | Player | Rigidbody2D, CircleCollider2D (r 0.5), PlayerMovement, PlayerQuickHit, LineRenderer, Tether, TetherMouseInput | Circle, light blue, scale 1 | `Flash` |
 | Enemy | Rigidbody2D, CircleCollider2D (r 0.5), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage | Circle, red, scale 1 | `HealthBar` |
+| Grabbable | Rigidbody2D, BoxCollider2D (size 1 x 1), InanimateGrabbable, SlingDamage | Square, ochre, scale 1 | |
 | ObstacleBox | BoxCollider2D (size 1 x 1) | Square, grey, scale 1 | |
 | ObstacleCircle | CircleCollider2D (r 0.5) | Circle, grey, scale 1 | |
 
@@ -105,7 +110,7 @@ Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1
 
   | Asset | Used by | `friction` | `bounciness` | Combine (friction / bounce) |
   |---|---|---|---|---|
-  | `Bouncy.physicsMaterial2D` | walls and obstacles (via the ObstacleBox/ObstacleCircle prefabs), enemies (Enemy.prefab collider) | 0 | 0.85 | Mean / Multiply |
+  | `Bouncy.physicsMaterial2D` | walls and obstacles (via the ObstacleBox/ObstacleCircle prefabs), enemies (Enemy.prefab collider), inanimate grabbables (Grabbable.prefab collider) | 0 | 0.85 | Mean / Multiply |
   | `Player.physicsMaterial2D` | Player prefab's CircleCollider2D | 0 | 0 | Mean / Multiply |
 
   - Bounce is multiplied: two Bouncy bodies bank at 0.85 x 0.85 ≈ 0.72 of the normal speed; the player (bounciness 0) doesn't bounce, so it rests against walls/obstacles without jitter. Friction 0 lets bodies slide along walls instead of sticking.
@@ -180,7 +185,7 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 | EnemySpawner | `clearanceRadius` | 0.6 | Free radius required at a spawn point |
 | EnemySpawner | `minPlayerDistance` | 3 | Minimum distance from the player |
 | EnemySpawner | `maxAttemptsPerEnemy` | 30 | Random tries per enemy |
-| EnemySpawner | `blockingMask` | Obstacle, Enemy | Layers a spawn point must not overlap (Nothing = these) |
+| EnemySpawner | `blockingMask` | Level01: Obstacle, Enemy, Grabbable (Nothing = Obstacle, Enemy) | Layers a spawn point must not overlap |
 
 ### Quick hit (PlayerQuickHit, on Player.prefab)
 
@@ -229,9 +234,34 @@ Scripts in `Assets/Scripts/Tether/`:
 | `reelSpeed` | 30 | Speed of the tip reeling back, units/s |
 | `fastSpeedThreshold` | 3.5 | Above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect. With a 5-unit rope and a knocked-out enemy (mass 1), circling swings peak at about 5.7-6.4 u/s, and a straight drag at full player speed reaches about 5.9 u/s when the rope snaps taut (both measured with enemy linear damping 0.5; the prefab now uses 0.1, so swings can be faster) |
 | `damageFactor` | 1 | Damage = factor * mass * impact speed (x the throw multiplier) |
-| `tipHitMask` | Default, Obstacle, Enemy (prefab; script default Everything) | Layers the tip can hit (the player's own colliders are always skipped) |
+| `tipHitMask` | Default, Obstacle, Enemy, Grabbable (prefab; script default Everything) | Layers the tip can hit (the player's own colliders are always skipped) |
 | `lineColor` | white | Tether line color |
 | `fastLineColor` | (1, 0.3, 0.2) red | Line color while the grabbed body is above the threshold |
+
+### Inanimate grabbables (Grabbable.prefab)
+
+- `InanimateGrabbable` (IGrabbable): `CanBeGrabbed` is always true, `Body` is its Rigidbody2D, `OnGrabbed` / `OnReleased` do nothing. No health (not an IDamageable: hits don't hurt it), no AI, no `IThrowEffectSource`, so a fast throw keeps its velocity and damage multiplier 1.
+- Damage comes from its `SlingDamage`, exactly as for a slung enemy: while held, and after a throw faster than the tether's `fastSpeedThreshold` until it slows to it, hitting an `IDamageable` (e.g. an enemy) deals `damageFactor * mass * |relative velocity|`, once per contact. Not armed (lying around, or knocked by something else) it deals no damage.
+- Layer **`Grabbable`** (user layer 8). Root (scale 1): Rigidbody2D (Dynamic, gravity scale 0, mass 0.2, linear damping 0.1, Interpolate, Continuous, rotation frozen), BoxCollider2D (size 1 x 1, material Bouncy), InanimateGrabbable, SlingDamage. Child `Visual` (layer Grabbable, scale 1): SpriteRenderer (Square, ochre (0.8, 0.65, 0.2), sorting order 0). Resize like any other prefab (Visual scale + collider size).
+- The Player's `tipHitMask` includes Grabbable, and Level01's EnemySpawner `blockingMask` includes it so enemies don't spawn on top of them. Enemy steering does **not** avoid them (its `avoidMask` is still Obstacle + Enemy): enemies push into / shove them.
+- Level01: four instances under the root object `Grabbables`, at fixed positions, point-symmetric about the origin, in open space (more than 9 units from the spawn, clear of the obstacles and walls, and off the paths `LevelBoundsTests` drives the player along):
+
+  | Object | Position |
+  |---|---|
+  | Grabbable_A | (-20, -9) |
+  | Grabbable_B | (20, 9) |
+  | Grabbable_C | (-6, 10) |
+  | Grabbable_D | (6, -10) |
+
+#### Tunable values (Grabbable.prefab)
+
+| Component | Field | Default | Meaning |
+|---|---|---|---|
+| Rigidbody2D | `mass` | 0.2 | Damage scales with it (damage = factor * mass * impact speed) |
+| Rigidbody2D | `linearDamping` | 0.1 | How fast a thrown / knocked grabbable slows down |
+| Visual SpriteRenderer | `color` | ochre (0.8, 0.65, 0.2) | Placeholder colour |
+
+Threshold and damage factor are the tether's (`fastSpeedThreshold`, `damageFactor`); the tether sets them on the `SlingDamage` on every grab.
 
 ## Tests
 
@@ -274,3 +304,9 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - grabs a grabbable at 1.5 units with `ropeLength` 3, at 4 with `ropeLength` 3 and at 4 with `ropeLength` 7 (`maxDistance` 5; OnGrabbed, joint length = `ropeLength` every time, max-distance-only): grabbed inside the rope length the rope is slack (the body stays put), grabbed beyond it the body is pulled in to `ropeLength` without a violent snap; when flung outward the body goes out to `ropeLength` but never past it; release removes the joint and calls OnReleased;
 - a fast held body hitting an IDamageable deals one hit of factor * mass * speed (checked for two masses and two speeds); a slow one deals none;
 - a release above the threshold doubles velocity and damage (one hit of 2 * mass * doubled speed), and the effect ends once the body is stopped; a release below it keeps the velocity, no effect, no damage.
+
+`InanimateGrabbableTests.cs` (objects built like Grabbable.prefab, far from the origin):
+
+- the tether grabs an InanimateGrabbable (joint to its body, held), releases it, and it stays grabbable;
+- a fast held grabbable hitting an IDamageable deals one hit of factor * mass * speed (two masses, two speeds);
+- a fast throw applies no effect (velocity not doubled, multiplier stays 1) but is armed and deals one hit of mass * speed.
