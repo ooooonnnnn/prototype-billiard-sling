@@ -4,14 +4,15 @@ using UnityEngine;
 namespace BilliardSling
 {
     /// <summary>
-    /// Picks what the tether is fired at (the cursor is not used). At press time, from the player's
+    /// Picks what the tether is fired at. At press time, from the player's
     /// position, with "in range" = target centre within the tether's <see cref="Tether.MaxDistance"/>:
     /// <list type="number">
     /// <item>an enemy in range -> the closest enemy;</item>
     /// <item>else a grabbable in range -> the closest grabbable;</item>
     /// <item>else -> the closest enemy (any distance);</item>
     /// <item>no enemies at all -> the closest grabbable (any distance);</item>
-    /// <item>nothing at all -> no target (the tether does not fire).</item>
+    /// <item>nothing at all -> the world point under the mouse cursor (Camera.main); no target only
+    /// when there is no mouse or camera.</item>
     /// </list>
     /// "Enemy" = any object with an <see cref="Enemy"/> component (conscious, knocked out or dead);
     /// "grabbable" = any other <see cref="IGrabbable"/>. Closest = smallest distance to the target
@@ -24,6 +25,7 @@ namespace BilliardSling
         private readonly List<Vector2> grabbableCentres = new List<Vector2>();
         private Tether tether;
         private Rigidbody2D playerBody;
+        private Vector2? cursorOverride;
 
         private void Awake()
         {
@@ -31,14 +33,27 @@ namespace BilliardSling
             playerBody = GetComponent<Rigidbody2D>();
         }
 
-        /// <summary>Centre of the target to fire at now; false when there is nothing to aim at.</summary>
+        /// <summary>Tests only: use this point instead of the mouse cursor for the fallback; null = cursor.</summary>
+        public void SetCursorOverride(Vector2? point) => cursorOverride = point;
+
+        /// <summary>
+        /// Point to fire at now: the chosen target's centre, else (nothing to grab) the cursor's world
+        /// point; false only when there is neither a target nor a cursor point.
+        /// </summary>
         public bool TryGetAimPoint(out Vector2 aimPoint)
         {
             CollectCandidates();
-            return TryChoose(playerBody.position, tether.MaxDistance, enemyCentres, grabbableCentres, out aimPoint);
+            if (TryChoose(playerBody.position, tether.MaxDistance, enemyCentres, grabbableCentres, out aimPoint))
+                return true;
+            if (cursorOverride.HasValue)
+            {
+                aimPoint = cursorOverride.Value;
+                return true;
+            }
+            return MouseInput.TryGetWorldPosition(Camera.main, out aimPoint);
         }
 
-        /// <summary>The selection rules on plain centre lists (see the class summary).</summary>
+        /// <summary>The target rules on plain centre lists (see the class summary); false = nothing to grab.</summary>
         public static bool TryChoose(Vector2 from, float range, IReadOnlyList<Vector2> enemies,
             IReadOnlyList<Vector2> grabbables, out Vector2 aimPoint)
         {

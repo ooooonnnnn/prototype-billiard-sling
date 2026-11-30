@@ -179,13 +179,24 @@ namespace BilliardSling.Tests
         }
 
         [UnityTest]
-        public IEnumerator NothingAtAllChoosesNoTarget()
+        public IEnumerator NothingAtAllAimsAtCursorAndFires()
         {
             TetherAutoAim aim = CreatePlayer();
+            Tether tether = TetherOf(aim);
+            Vector2 cursor = Origin + new Vector2(-3f, 2f);
+            aim.SetCursorOverride(cursor);
             yield return new WaitForFixedUpdate();
 
-            Assert.IsFalse(aim.TryGetAimPoint(out _), "chose a target with nothing in the scene");
-            Assert.AreEqual(Tether.TetherState.Idle, TetherOf(aim).State);
+            Assert.IsTrue(aim.TryGetAimPoint(out Vector2 point), "no aim point with nothing in the scene");
+            Assert.AreEqual(0f, (point - cursor).magnitude, Tolerance, "did not aim at the cursor");
+
+            tether.Press(point);
+            yield return new WaitForFixedUpdate();
+            yield return new WaitForFixedUpdate();
+            Assert.AreEqual(Tether.TetherState.Extending, tether.State, "tether did not fire");
+            Vector2 tipDirection = (tether.TipPosition - Origin).normalized;
+            Assert.Greater(Vector2.Dot(tipDirection, (cursor - Origin).normalized), 0.999f, "tip not heading to the cursor");
+            tether.Release();
         }
 
         [UnityTest]
