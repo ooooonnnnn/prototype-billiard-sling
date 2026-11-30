@@ -4,25 +4,30 @@ using UnityEngine;
 namespace BilliardSling
 {
     /// <summary>
-    /// Picks what the tether is fired at. At press time, from the player's
-    /// position, with "in range" = target centre within the tether's <see cref="Tether.MaxDistance"/>:
+    /// Picks what the tether is fired at. At press time, from the player's position, with
+    /// "in range" = target centre within the tether's <see cref="Tether.MaxDistance"/> (inclusive):
     /// <list type="number">
-    /// <item>an enemy in range -> the closest enemy;</item>
-    /// <item>else a grabbable in range -> the closest grabbable;</item>
-    /// <item>else -> the closest enemy (any distance);</item>
-    /// <item>no enemies at all -> the closest grabbable (any distance);</item>
-    /// <item>nothing at all -> the world point under the mouse cursor (Camera.main); no target only
-    /// when there is no mouse or camera.</item>
+    /// <item>a grabbable enemy in range -> the closest grabbable enemy;</item>
+    /// <item>else a projectile in range -> the closest projectile;</item>
+    /// <item>else any grabbable (any distance) -> the closest grabbable (grabbable enemy or projectile);</item>
+    /// <item>else any enemy -> the closest enemy (all enemies are conscious at this point);</item>
+    /// <item>else -> the world point under the mouse cursor (Camera.main); no target only when there
+    /// is no mouse or camera.</item>
     /// </list>
-    /// "Enemy" = any object with an <see cref="Enemy"/> component (conscious, knocked out or dead);
-    /// "grabbable" = any other <see cref="IGrabbable"/>. Closest = smallest distance to the target
-    /// centre (its Rigidbody2D position, else its transform). No line-of-sight check.
+    /// Definitions: "enemy" = an object with an <see cref="Enemy"/> component; "grabbable enemy" =
+    /// an enemy whose <see cref="IGrabbable.CanBeGrabbed"/> is true (knocked out or dead);
+    /// "projectile" = an inanimate grabbable, i.e. any other <see cref="IGrabbable"/> (e.g.
+    /// <see cref="InanimateGrabbable"/>) whose CanBeGrabbed is true; "grabbable" = anything the
+    /// tether can grab right now (grabbable enemies and projectiles). Closest = smallest
+    /// straight-line distance to the target centre (its Rigidbody2D position, else its transform).
+    /// No line-of-sight check.
     /// </summary>
     [RequireComponent(typeof(Tether), typeof(Rigidbody2D))]
     public class TetherAutoAim : MonoBehaviour
     {
-        private readonly List<Vector2> enemyCentres = new List<Vector2>();
-        private readonly List<Vector2> grabbableCentres = new List<Vector2>();
+        private readonly List<Vector2> grabbableEnemyCentres = new List<Vector2>();
+        private readonly List<Vector2> projectileCentres = new List<Vector2>();
+        private readonly List<Vector2> consciousEnemyCentres = new List<Vector2>();
         private Tether tether;
         private Rigidbody2D playerBody;
         private Vector2? cursorOverride;
@@ -43,7 +48,8 @@ namespace BilliardSling
         public bool TryGetAimPoint(out Vector2 aimPoint)
         {
             CollectCandidates();
-            if (TryChoose(playerBody.position, tether.MaxDistance, enemyCentres, grabbableCentres, out aimPoint))
+            if (TryChoose(playerBody.position, tether.MaxDistance, grabbableEnemyCentres, projectileCentres,
+                    consciousEnemyCentres, out aimPoint))
                 return true;
             if (cursorOverride.HasValue)
             {
@@ -53,26 +59,24 @@ namespace BilliardSling
             return MouseInput.TryGetWorldPosition(Camera.main, out aimPoint);
         }
 
-        /// <summary>The target rules on plain centre lists (see the class summary); false = nothing to grab.</summary>
-        public static bool TryChoose(Vector2 from, float range, IReadOnlyList<Vector2> enemies,
-            IReadOnlyList<Vector2> grabbables, out Vector2 aimPoint)
+        /// <summary>
+        /// Rules 1-4 (see the class summary) on plain centre lists; false = nothing to aim at (rule 5
+        /// is the caller's cursor fallback).
+        /// </summary>
+        public static bool TryChoose(Vector2 from, float range, IReadOnlyList<Vector2> grabbableEnemies,
+            IReadOnlyList<Vector2> projectiles, IReadOnlyList<Vector2> consciousEnemies, out Vector2 aimPoint)
         {
-            bool hasEnemy = TryClosest(from, enemies, out Vector2 enemy, out float enemyDistance);
-            bool hasGrabbable = TryClosest(from, grabbables, out Vector2 grabbable, out float grabbableDistance);
+            bool hasGrabbableEnemy = TryClosest(from, grabbableEnemies, out Vector2 grabbableEnemy, out float grabbableEnemyDistance);
+            bool hasProjectile = TryClosest(from, projectiles, out Vector2 projectile, out float projectileDistance);
 
-            if (hasEnemy && enemyDistance <= range)
-                aimPoint = enemy;
-            else if (hasGrabbable && grabbableDistance <= range)
-                aimPoint = grabbable;
-            else if (hasEnemy)
-                aimPoint = enemy;
-            else if (hasGrabbable)
-                aimPoint = grabbable;
-            else
-            {
-                aimPoint = default;
+            if (hasGrabbableEnemy && grabbableEnemyDistance <= range)
+                aimPoint = grabbableEnemy;                                   // 1
+            else if (hasProjectile && projectileDistance <= range)
+                aimPoint = projectile;                                       // 2
+            else if (hasGrabbableEnemy || hasProjectile)
+                aimPoint = grabbableEnemyDistance <= projectileDistance ? grabbableEnemy : projectile; // 3
+            else if (!TryClosest(from, consciousEnemies, out aimPoint, out _)) // 4
                 return false;
-            }
             return true;
         }
 
@@ -94,12 +98,16 @@ namespace BilliardSling
 
         private void CollectCandidates()
         {
-            enemyCentres.Clear();
-            grabbableCentres.Clear();
+            grabbableEnemyCentres.Clear();
+            projectileCentres.Clear();
+            consciousEnemyCentres.Clear();
 
             foreach (Enemy enemy in FindObjectsByType<Enemy>(FindObjectsInactive.Exclude))
-                if (enemy.gameObject != gameObject)
-                    enemyCentres.Add(Centre(enemy, enemy.Body));
+            {
+                if (enemy.gameObject == gameObject)
+                    continue;
+                (enemy.CanBeGrabbed ? grabbableEnemyCentres : consciousEnemyCentres).Add(Centre(enemy, enemy.Body));
+            }
 
             foreach (MonoBehaviour behaviour in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude))
             {
@@ -107,7 +115,8 @@ namespace BilliardSling
                     continue;
                 if (behaviour.GetComponent<Enemy>() != null)
                     continue; // an enemy's own extra IGrabbable counts as the enemy
-                grabbableCentres.Add(Centre(behaviour, grabbable.Body));
+                if (grabbable.CanBeGrabbed)
+                    projectileCentres.Add(Centre(behaviour, grabbable.Body));
             }
         }
 
