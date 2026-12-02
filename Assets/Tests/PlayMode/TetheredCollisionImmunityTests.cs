@@ -112,6 +112,40 @@ namespace BilliardSling.Tests
         }
 
         [UnityTest]
+        public IEnumerator SwingingBodyOnTautRopeIsNotKickedByRigidbody()
+        {
+            Tether tether = CreatePlayer();
+            tether.GetComponent<Rigidbody2D>().mass = 1000f; // keep the pivot still
+            float rope = tether.RopeLength;
+            TestGrabbable held = CreateGrabbable(new Vector2(rope, 0f));
+            // A body flying outward hits the swinging body from the player's side (pushes it against the rope).
+            float hitAngle = 25f * Mathf.Deg2Rad;
+            Vector2 radial = new Vector2(Mathf.Cos(hitAngle), Mathf.Sin(hitAngle));
+            Rigidbody2D other = CreateBall("Other", radial * (rope - 2.5f));
+            yield return new WaitForFixedUpdate();
+
+            tether.Press(held.Body.position, held);
+            Assert.AreEqual(Tether.TetherState.Attached, tether.State, "test premise: grabbed");
+            float speed = 6f;
+            held.Body.linearVelocity = new Vector2(0f, speed);
+            other.linearVelocity = radial * 6f;
+
+            bool touched = false;
+            for (int i = 0; i < 25; i++)
+            {
+                yield return new WaitForFixedUpdate();
+                touched |= other.linearVelocity.magnitude < 5.9f;
+                Vector2 offset = held.Body.position - Origin;
+                Assert.AreEqual(rope, offset.magnitude, 0.05f, $"left the rope circle at step {i}");
+                Assert.AreEqual(speed, held.Body.linearVelocity.magnitude, 0.1f, $"speed changed at step {i}");
+                Assert.AreEqual(0f, Vector2.Dot(held.Body.linearVelocity, offset.normalized), 0.3f, $"radial kick at step {i}");
+            }
+
+            Assert.IsTrue(touched, "test premise: the bodies collided");
+            tether.Release();
+        }
+
+        [UnityTest]
         public IEnumerator TetheredBodyStillBouncesOffStaticCollider()
         {
             Tether tether = CreatePlayer();

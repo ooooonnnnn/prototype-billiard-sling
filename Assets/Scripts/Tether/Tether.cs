@@ -255,6 +255,7 @@ namespace BilliardSling
             joint.distance = ropeLength;
             joint.maxDistanceOnly = true;
             joint.enableCollision = true;
+            grabbedImmunity.Rope = joint;
 
             State = TetherState.Attached;
             grabbedSling.BeginHold();
@@ -288,7 +289,10 @@ namespace BilliardSling
             }
             joint = null;
             if (grabbedImmunity != null)
+            {
                 grabbedImmunity.enabled = false;
+                grabbedImmunity.Rope = null;
+            }
             grabbedImmunity = null;
             grabbed = null;
             grabbedBody = null;
