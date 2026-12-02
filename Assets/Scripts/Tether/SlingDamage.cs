@@ -12,7 +12,8 @@ namespace BilliardSling
     /// <see cref="IDamageable"/> deals, once per contact:
     ///   damage = momentum * conversion factor * factor (* throw effect multiplier)
     ///          = mass * impact speed * DamageFactor * DamageMultiplier * EffectMultiplier
-    /// and 0 below the threshold.
+    /// and 0 below the threshold. The slung body itself takes the same damage on that contact, if it
+    /// has an <see cref="IDamageable"/> of its own (e.g. an enemy's Health; inanimate grabbables have none).
     /// </summary>
     [RequireComponent(typeof(Rigidbody2D))]
     public class SlingDamage : MonoBehaviour
@@ -105,6 +106,13 @@ namespace BilliardSling
             float momentum = Body.mass * collision.relativeVelocity.magnitude;
             float damage = momentum * DamageFactor * DamageMultiplier * EffectMultiplier;
             target.TakeDamage(damage);
+            if (damage <= 0f)
+                return;
+
+            // The slung body takes the same damage (once per contact, like the target).
+            var self = GetComponentInParent<IDamageable>();
+            if (self != null && !ReferenceEquals(self, target))
+                self.TakeDamage(damage);
         }
     }
 }
