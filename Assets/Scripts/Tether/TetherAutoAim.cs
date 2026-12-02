@@ -10,12 +10,13 @@ namespace BilliardSling
     /// <item>a grabbable enemy in range -> the closest grabbable enemy;</item>
     /// <item>else a projectile in range -> the closest projectile;</item>
     /// <item>else any grabbable (any distance) -> the closest grabbable (grabbable enemy or projectile);</item>
-    /// <item>else any enemy -> the closest enemy (all enemies are conscious at this point);</item>
+    /// <item>else any enemy -> the closest enemy (only non-grabbable enemies reach this rule; the base
+    /// enemy is always grabbable, so this is currently unreachable while enemies exist);</item>
     /// <item>else -> the world point under the mouse cursor (Camera.main); no target only when there
     /// is no mouse or camera.</item>
     /// </list>
     /// Definitions: "enemy" = an object with an <see cref="Enemy"/> component; "grabbable enemy" =
-    /// an enemy whose <see cref="IGrabbable.CanBeGrabbed"/> is true (knocked out or dead);
+    /// an enemy whose <see cref="IGrabbable.CanBeGrabbed"/> is true (the base enemy: always);
     /// "projectile" = an inanimate grabbable, i.e. any other <see cref="IGrabbable"/> (e.g.
     /// <see cref="InanimateGrabbable"/>) whose CanBeGrabbed is true; "grabbable" = anything the
     /// tether can grab right now (grabbable enemies and projectiles). Closest = smallest

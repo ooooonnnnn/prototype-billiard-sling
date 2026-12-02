@@ -8,9 +8,9 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 
 - **Player movement** — the player (blue circle) follows the mouse cursor. Fast acceleration, low top speed, slows down on approach and settles on the cursor without jittering or orbiting.
 - **Level obstacles** — Level01 is enclosed by walls along the edges of the screen and has four static obstacles (two boxes, two circles) to bank off and take cover behind.
-- **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (dark blue, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
+- **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them) and are always grabbable by the tether. While moving faster than their walk speed (thrown, slung or knocked flying) their AI pauses, so they coast freely, and it resumes once they slow to walk speed. Death knocks them out for good (dark blue, inert) and they are removed some time after. The non-lethal knock-out ("stun") from a single big hit is disabled (code kept, see [Behaviour](#behaviour)).
 - **Quick hit** (disabled) — the `PlayerQuickHit` component is disabled on the Player prefab, so it never fires (left click now belongs to the tether); the code, the `Flash` child and the tuned values are kept. When enabled, left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
-- **Tether / sling** — hold LMB to shoot a tether; it aims itself: at the closest grabbable (knocked-out) enemy within reach, else the closest projectile within reach, else the closest grabbable thing anywhere, else the closest (conscious) enemy anywhere, and only with no enemies and nothing to grab at the cursor (see [Tether](#tether-on-the-player) for the full rules). It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is at or above the speed threshold it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
+- **Tether / sling** — hold LMB to shoot a tether; it aims itself: at the closest enemy within reach (every enemy is grabbable), else the closest projectile within reach, else the closest grabbable thing anywhere, and only with no enemies and nothing to grab at the cursor (see [Tether](#tether-on-the-player) for the full rules). It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (an enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is at or above the speed threshold it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
 - **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
 
 ## Controls
@@ -38,7 +38,7 @@ Assets/
     Combat/HealthBar.cs       world-space bar: fill quad scaled by health fraction
     Enemy/Enemy.cs            wires the enemy parts, IGrabbable, despawn after death
     Enemy/EnemyMovement.cs    seek + obstacle avoidance + separation on the Rigidbody2D
-    Enemy/KnockOut.cs         knock-out state, timer, dark blue tint, KnockedOut / Recovered events
+    Enemy/KnockOut.cs         knock-out state (death; non-lethal stun disabled in code), timer, dark blue tint, KnockedOut / Recovered events
     Enemy/EnemySpawner.cs     spawns N enemies at random free points on level start
     Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy") and mask helpers
     Tether/                   Tether, TetherAutoAim, TetherMouseInput, SlingDamage, throw-effect strategy
@@ -150,8 +150,11 @@ Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1
 
 - **Chasing** (`EnemyMovement`, FixedUpdate): finds the object tagged `Player`. Each step it picks a direction: the straight line to the player if a circle cast of `probeRadius` is clear for `lookAhead` units (or up to the player, if closer); otherwise it fans out in `angleStep` increments up to `maxAvoidAngle` on both sides, trying the side that worked last first, and takes the first clear direction (or, if none is clear, the one with the most room). It adds a separation push away from enemies within `separationRadius`. The resulting desired velocity (at most `maxSpeed`) is approached with at most `acceleration` per second, like the player. Purely local steering, no pathfinding: a deep enough dead end can trap an enemy.
 - **Health**: `TakeDamage(amount)` lowers health (never below 0) and raises `Damaged`. At 0 the enemy is dead (`Died`), and further damage is ignored.
-- **Knock-out**: a single hit with amount >= `knockOutThreshold`, or death. While knocked out the AI stops driving the body (it keeps its physics: it can be hit, pushed and slung), `CanBeGrabbed` is true and the sprite is tinted dark blue (distinct from the grey obstacles and the background). A non-lethal knock-out ends after `knockOutDuration` seconds (another big hit restarts the timer): original colour back, AI resumes. Death is a permanent knock-out.
-- **Grabbed** (`OnGrabbed` .. `OnReleased`): the AI does not drive the body and the knock-out timer is paused; it resumes from where it stopped on release. `CanBeGrabbed` is virtual so enemy subtypes can be grabbable without being knocked out.
+- **Grabbable**: the base enemy's `CanBeGrabbed` is always true (conscious or dead). It is virtual so enemy subtypes can restrict it.
+- **AI paused while fast** (`Enemy.FixedUpdate`, runs before `EnemyMovement` via `[DefaultExecutionOrder(-10)]`): while the body's speed is above `EnemyMovement.maxSpeed + Enemy.FastSpeedTolerance` (a fixed 0.25 u/s in code, not a tunable, so walking at max speed or small shoves don't toggle it) `IsMovingFast` is true and the AI does not drive the body: a thrown, slung or knocked-flying enemy just coasts and slows by its linear damping. Once it is back at or below that speed the AI resumes. No timer, no tint.
+- **Knock-out (death)**: death knocks out permanently: the AI stops driving the body (it keeps its physics: it can be hit, pushed and slung) and the sprite is tinted dark blue (distinct from the grey obstacles and the background).
+- **Stun (disabled)**: the non-lethal knock-out from a single hit >= `knockOutThreshold` is turned off in code by `KnockOut.StunEnabled = false` (a `static readonly` field, not an Inspector option); the code and the tuned `knockOutThreshold` / `knockOutDuration` values are kept. Set it to true to bring it back: such a hit then knocks out (AI off, dark blue) for `knockOutDuration` seconds (another big hit restarts the timer), after which the colour and AI come back.
+- **Grabbed** (`OnGrabbed` .. `OnReleased`): the AI does not drive the body and the knock-out timer (only relevant to the disabled stun) is paused; on release the AI resumes unless the enemy is dead or still moving fast.
 - **Despawn**: the enemy GameObject is destroyed `despawnDelay` seconds after death.
 
 #### Spawning (EnemySpawner, object `EnemySpawner` in Level01)
@@ -165,11 +168,11 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 | Component | Field | Default | Meaning |
 |---|---|---|---|
 | Health | `maxHealth` | 100 | Health at spawn |
-| KnockOut | `knockOutThreshold` | 5 (script default 30) | Single-hit damage that knocks out |
-| KnockOut | `knockOutDuration` | 2 | Seconds a non-lethal knock-out lasts |
-| KnockOut | `knockedOutColor` | dark blue (0.08, 0.1, 0.35) | Tint while knocked out |
+| KnockOut | `knockOutThreshold` | 5 (script default 30) | Single-hit damage that stuns (stun disabled in code, value kept) |
+| KnockOut | `knockOutDuration` | 2 | Seconds a stun lasts (stun disabled in code, value kept) |
+| KnockOut | `knockedOutColor` | dark blue (0.08, 0.1, 0.35) | Tint while knocked out (dead) |
 | Enemy | `despawnDelay` | 3 | Seconds from death to removal |
-| EnemyMovement | `maxSpeed` | 1 (script default 3) | Top steering speed, units/s |
+| EnemyMovement | `maxSpeed` | 1 (script default 3) | Top steering speed (walk speed), units/s; above it + 0.25 the AI pauses |
 | EnemyMovement | `acceleration` | 20 | Max velocity change, units/s² |
 | EnemyMovement | `lookAhead` | 1.5 | How far ahead a direction must be clear |
 | EnemyMovement | `probeRadius` | 0.45 | Radius of the avoidance circle cast |
@@ -203,7 +206,7 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 | Field | Default | Meaning |
 |---|---|---|
 | `radius` | 3 (script default 1.5) | Hit area radius around the player, units (the flash is 6 units across) |
-| `damage` | 10 | Damage per target per hit (enemy: 100 health, knock-out at 5 in one hit, so every quick hit knocks out) |
+| `damage` | 10 | Damage per target per hit (enemy: 100 health; the stun at 5 in one hit is disabled) |
 | `knockbackImpulse` | 0.2 (script default 2) | Impulse on each target's Rigidbody2D, N·s (1 u/s on a mass-0.2 enemy) |
 | `cooldown` | 0.4 | Seconds between hits |
 | `flashDuration` | 0.1 | Seconds the white flash is visible (alpha fades 1 → 0) |
@@ -218,15 +221,15 @@ Scripts in `Assets/Scripts/Tether/`:
 
 - `Tether` — state machine `Idle -> Extending -> (Retracting | Attached) -> Idle`, stepped in `FixedUpdate`. Input is injected: `Press(Vector2 aimWorld)` / `Release()`.
   - **Extending**: the tip leaves the player's position at press time in the aim direction at `tipSpeed`. Every physics step a raycast covers exactly the segment the tip travels that step (so thin colliders are never skipped), ignoring the player's own colliders and triggers, against `tipHitMask`.
-  - **Reel back** (`Retracting`, tip moves to the player at `reelSpeed`, then `Idle`) when LMB is released, when the tip has travelled `maxDistance`, or when it hits a collider whose `IGrabbable` (looked up with `GetComponentInParent`) is missing or has `CanBeGrabbed == false` (obstacles, walls, conscious enemies, anything else).
+  - **Reel back** (`Retracting`, tip moves to the player at `reelSpeed`, then `Idle`) when LMB is released, when the tip has travelled `maxDistance`, or when it hits a collider whose `IGrabbable` (looked up with `GetComponentInParent`) is missing or has `CanBeGrabbed == false` (obstacles, walls, anything else).
   - **Attached**: hitting an `IGrabbable` with `CanBeGrabbed == true` calls `OnGrabbed()` and adds a `DistanceJoint2D` on the player connected to `Body` (centre to centre, `maxDistanceOnly`, length = `ropeLength` whatever the grab distance, collision between the two enabled): a slack rope, so a body grabbed closer than `ropeLength` is not pulled until the player moves away and the rope goes taut. A body grabbed farther than `ropeLength` (possible when `ropeLength < maxDistance`) is pulled in to `ropeLength` at once: in Level01 with `ropeLength` 2 and a grab at 4.5, the two bodies close the gap in 4 physics steps (about 0.6 units per step) and end with no leftover velocity, so the snap does not fling anything. The line now goes player -> grabbed body. If the body is destroyed while attached, the tether just goes idle.
   - **Throw**: releasing LMB while attached destroys the joint and calls `OnReleased()`; the body keeps its velocity. If it is faster than `fastSpeedThreshold` at that moment, the tether gets an `IThrowEffectSource` from the grabbable's GameObject and applies its `IThrowEffect`.
   - Line: the `LineRenderer` (2 points, world space) is shown while not idle. **Fast indication:** the line uses `fastLineColor` instead of `lineColor` while the grabbed body is faster than `fastSpeedThreshold`.
-- `TetherAutoAim` — picks the tether's target; the cursor is used only when there are no enemies and nothing to grab. `TryGetAimPoint(out Vector2)` is evaluated once at press time, from the player's Rigidbody2D position, and the tip then flies in that fixed direction as before (the target may move away meanwhile). Definitions: *enemy* = any object with an `Enemy` component; *grabbable enemy* = an enemy whose `IGrabbable.CanBeGrabbed` is true (knocked out or dead); *projectile* = an inanimate grabbable, i.e. any other `IGrabbable` (e.g. `InanimateGrabbable`) with `CanBeGrabbed` true (found through the interface with `FindObjectsByType`, no layer needed; an `IGrabbable` on a GameObject that also has an `Enemy` counts as that enemy); *grabbable* = anything the tether can grab right now (grabbable enemies and projectiles); *in range* = target centre (its `Body` position, else its transform) within the tether's `maxDistance` of the player (inclusive); *closest* = smallest straight-line distance to that centre. No line-of-sight check. Rules, in order:
+- `TetherAutoAim` — picks the tether's target; the cursor is used only when there are no enemies and nothing to grab. `TryGetAimPoint(out Vector2)` is evaluated once at press time, from the player's Rigidbody2D position, and the tip then flies in that fixed direction as before (the target may move away meanwhile). Definitions: *enemy* = any object with an `Enemy` component; *grabbable enemy* = an enemy whose `IGrabbable.CanBeGrabbed` is true (the base enemy: always, so every enemy); *projectile* = an inanimate grabbable, i.e. any other `IGrabbable` (e.g. `InanimateGrabbable`) with `CanBeGrabbed` true (found through the interface with `FindObjectsByType`, no layer needed; an `IGrabbable` on a GameObject that also has an `Enemy` counts as that enemy); *grabbable* = anything the tether can grab right now (grabbable enemies and projectiles); *in range* = target centre (its `Body` position, else its transform) within the tether's `maxDistance` of the player (inclusive); *closest* = smallest straight-line distance to that centre. No line-of-sight check. Rules, in order:
   1. a grabbable enemy in range -> the closest grabbable enemy;
   2. else a projectile in range -> the closest projectile;
   3. else any grabbable exists (any distance) -> the closest grabbable (grabbable enemy or projectile);
-  4. else any enemy exists -> the closest enemy (so a conscious enemy is targeted only when nothing grabbable exists anywhere; the tip then reels back off it);
+  4. else any enemy exists -> the closest enemy (only a non-grabbable enemy can reach this rule; since the base enemy is always grabbable, it is currently unreachable while enemies exist: enemies are handled by rules 1 and 3);
   5. else (no enemies, nothing grabbable) -> the world point under the mouse cursor (`MouseInput` through `Camera.main`), so the tether fires toward the cursor; only with no mouse or camera is there no target (no shot).
 
   Rules 1-4 alone are also available as the static `TryChoose(from, range, grabbableEnemyCentres, projectileCentres, consciousEnemyCentres, out aimPoint)` (false = nothing to aim at). Tests (and only tests) can replace the rule-5 cursor point with `SetCursorOverride(Vector2?)`; `null` goes back to the cursor. No tunables.
@@ -294,10 +297,11 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 `EnemyTests.cs` (needs the `Obstacle` and `Enemy` layers):
 
 - damage lowers health and the health bar fill;
-- a hit at the knock-out threshold knocks out (dark blue tint, grabbable, AI off), smaller hits don't;
-- a knock-out ends after its duration (colour and AI back);
-- death is a permanent knock-out, ignores further damage, and the enemy is removed after the despawn delay;
-- no recovery while grabbed; recovery after release once the remaining time has passed;
+- a big (non-lethal) hit above the knock-out threshold does not stun or tint, and the AI keeps running;
+- a conscious (also a damaged) enemy is grabbable;
+- an enemy flung at 10 u/s has its AI paused (no steering, only damping slows it) until it is back at walk speed, then the AI resumes;
+- the AI is off while grabbed and back on after release;
+- death is a permanent knock-out (AI off, dark blue tint), ignores further damage, and the enemy is removed after the despawn delay;
 - the enemy reaches the player around an obstacle placed between them, never above max speed;
 - the spawner places N enemies inside its area, clear of obstacles, of each other and of the player.
 
@@ -323,12 +327,12 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - a fast held grabbable hitting an IDamageable deals one hit of factor * mass * speed (two masses, two speeds);
 - a fast throw applies no effect (velocity not doubled, `EffectMultiplier` stays 1) but is armed and deals one hit of mass * speed.
 
-`TetherAutoAimTests.cs` (real `Enemy` objects built in code with AI off, knocked out through `Health` where a grabbable enemy is needed; test-only `TestGrabbable`s as projectiles; objects built far from the origin, and any enemy/grabbable already in the scene is deactivated for the test and restored after):
+`TetherAutoAimTests.cs` (real `Enemy` objects built in code with AI off, all grabbable; test-only `TestGrabbable`s as projectiles; objects built far from the origin, and any enemy/grabbable already in the scene is deactivated for the test and restored after):
 
-- rule 1: a grabbable enemy in range wins over a closer projectile and a closer conscious enemy; the closest of several grabbable enemies in range is chosen;
-- rule 2: a projectile in range wins over a closer conscious enemy in range (and an out-of-range grabbable enemy); the closest of several projectiles in range is chosen;
-- rule 3: with nothing grabbable in range, the closest grabbable at any distance, of either kind (projectile or grabbable enemy), even with a conscious enemy in range;
-- rule 4: with nothing grabbable (a non-grabbable `TestGrabbable` doesn't count), the closest enemy;
+- rule 1: a conscious enemy is grabbable, and in range it wins over a closer projectile; the closest of several enemies in range is chosen;
+- rule 2: a projectile in range wins over an out-of-range enemy; the closest of several projectiles in range is chosen;
+- rule 3: with nothing grabbable in range, the closest grabbable at any distance, of either kind (projectile or enemy; a non-grabbable `TestGrabbable` doesn't count);
+- rule 4: only on plain lists (unreachable with real enemies, which are always grabbable);
 - rule 5: nothing at all aims at the (injected) cursor point and the tether fires toward it;
 - pressing at the chosen point grabs that grabbable;
 - the static rules on plain lists, incl. a target exactly at `maxDistance` counting as in range.

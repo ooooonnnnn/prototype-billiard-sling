@@ -4,15 +4,22 @@ using UnityEngine;
 namespace BilliardSling
 {
     /// <summary>
-    /// Knock-out state. A single hit of at least <see cref="KnockOutThreshold"/> knocks out for
-    /// <see cref="KnockOutDuration"/> seconds; death knocks out permanently. While knocked out the
-    /// sprite is tinted dark blue. The recovery timer can be paused (e.g. while grabbed) and resumes
-    /// where it left off.
+    /// Knock-out state. Death knocks out permanently (sprite tinted dark blue). The non-lethal
+    /// knock-out ("stun") is DISABLED (see <see cref="StunEnabled"/>), code kept: when enabled, a
+    /// single hit of at least <see cref="KnockOutThreshold"/> knocks out for
+    /// <see cref="KnockOutDuration"/> seconds. The recovery timer can be paused (e.g. while grabbed)
+    /// and resumes where it left off.
     /// </summary>
     [RequireComponent(typeof(Health))]
     public class KnockOut : MonoBehaviour
     {
-        [Tooltip("A single hit dealing at least this much damage knocks out.")]
+        /// <summary>
+        /// Non-lethal knock-out from big hits. Disabled in code (not a user option); set to true to
+        /// bring the stun back. Death still knocks out permanently either way.
+        /// </summary>
+        public static readonly bool StunEnabled = false;
+
+        [Tooltip("A single hit dealing at least this much damage knocks out (stun currently disabled in code).")]
         [SerializeField, Min(0f)] private float knockOutThreshold = 30f;
 
         [Tooltip("Seconds a non-lethal knock-out lasts before recovering.")]
@@ -69,7 +76,7 @@ namespace BilliardSling
 
         private void OnDamaged(float amount)
         {
-            if (amount >= knockOutThreshold)
+            if (StunEnabled && amount >= knockOutThreshold)
                 Begin();
         }
 

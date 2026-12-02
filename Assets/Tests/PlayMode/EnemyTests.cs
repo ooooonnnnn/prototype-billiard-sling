@@ -94,46 +94,82 @@ namespace BilliardSling.Tests
         }
 
         [UnityTest]
-        public IEnumerator ThresholdHitKnocksOutButSmallHitsDoNot()
+        public IEnumerator BigHitDoesNotStunOrTint()
         {
-            Enemy enemy = CreateEnemy(Vector2.zero);
-            var sprite = enemy.GetComponent<SpriteRenderer>();
-            yield return null;
-
-            float small = enemy.KnockOut.KnockOutThreshold * 0.9f;
-            enemy.Health.TakeDamage(small);
-            enemy.Health.TakeDamage(small);
-            Assert.IsFalse(enemy.KnockOut.IsKnockedOut, "small hits knocked out");
-            Assert.IsFalse(enemy.CanBeGrabbed);
-            Assert.IsTrue(enemy.Movement.enabled);
-
-            enemy.Health.TakeDamage(enemy.KnockOut.KnockOutThreshold);
-            Assert.IsFalse(enemy.Health.IsDead, "test hit should not be lethal");
-            Assert.IsTrue(enemy.KnockOut.IsKnockedOut);
-            Assert.IsTrue(enemy.CanBeGrabbed);
-            Assert.IsFalse(enemy.Movement.enabled, "AI still driving while knocked out");
-            Assert.AreEqual(enemy.KnockOut.KnockedOutColor, sprite.color);
-        }
-
-        [UnityTest]
-        public IEnumerator KnockOutRecoversAfterDuration()
-        {
-            Enemy enemy = CreateEnemy(Vector2.zero);
+            Enemy enemy = CreateEnemy(new Vector2(1000f, -1000f));
             var sprite = enemy.GetComponent<SpriteRenderer>();
             Color original = sprite.color;
             yield return null;
 
-            enemy.Health.TakeDamage(enemy.KnockOut.KnockOutThreshold);
-            float duration = enemy.KnockOut.KnockOutDuration;
+            float big = Mathf.Min(enemy.KnockOut.KnockOutThreshold * 2f, enemy.Health.MaxHealth * 0.9f);
+            enemy.Health.TakeDamage(big);
+            Assert.IsFalse(enemy.Health.IsDead, "test hit should not be lethal");
+            Assert.IsFalse(enemy.KnockOut.IsKnockedOut, "big hit stunned");
+            Assert.AreEqual(original, sprite.color, "big hit tinted");
+            yield return new WaitForFixedUpdate();
+            Assert.IsTrue(enemy.Movement.enabled, "AI stopped after a big hit");
+        }
 
-            yield return new WaitForSeconds(duration * 0.5f);
-            Assert.IsTrue(enemy.KnockOut.IsKnockedOut, "recovered too early");
+        [UnityTest]
+        public IEnumerator ConsciousEnemyIsGrabbable()
+        {
+            Enemy enemy = CreateEnemy(Vector2.zero);
+            yield return null;
 
-            yield return new WaitForSeconds(duration * 0.5f + 0.2f);
-            Assert.IsFalse(enemy.KnockOut.IsKnockedOut, "did not recover");
-            Assert.IsFalse(enemy.CanBeGrabbed);
-            Assert.IsTrue(enemy.Movement.enabled, "AI did not resume");
-            Assert.AreEqual(original, sprite.color);
+            Assert.IsFalse(enemy.KnockOut.IsKnockedOut);
+            Assert.IsTrue(enemy.CanBeGrabbed, "conscious enemy not grabbable");
+            enemy.Health.TakeDamage(enemy.Health.MaxHealth * 0.5f);
+            Assert.IsTrue(enemy.CanBeGrabbed, "damaged enemy not grabbable");
+        }
+
+        [UnityTest]
+        public IEnumerator AiPausedWhileFasterThanWalkSpeedAndResumesAfterSlowing()
+        {
+            GameObject player = CreatePlayer(new Vector2(1000f, 1000f));
+            Enemy enemy = CreateEnemy(new Vector2(1000f, 1010f));
+            enemy.Movement.Target = player.transform;
+            Rigidbody2D body = enemy.Body;
+            yield return new WaitForFixedUpdate();
+            Assert.IsTrue(enemy.Movement.enabled, "AI off before the launch");
+
+            body.linearVelocity = new Vector2(10f, 0f); // flung sideways, away from the chase direction
+            float walk = enemy.Movement.MaxSpeed + Enemy.FastSpeedTolerance;
+            bool resumed = false;
+            for (int i = 0; i < 500; i++)
+            {
+                yield return new WaitForFixedUpdate();
+                float speed = body.linearVelocity.magnitude;
+                if (enemy.Movement.enabled)
+                {
+                    resumed = true;
+                    Assert.LessOrEqual(speed, walk + 0.5f, "AI resumed while still fast");
+                    break;
+                }
+                Assert.IsTrue(enemy.IsMovingFast, $"AI off at {speed:F2} u/s without being fast");
+                // Only linear damping slows it: no steering brake toward the player.
+                Assert.Less(Mathf.Abs(body.linearVelocity.y), 1e-3f, "AI steered while fast");
+            }
+            Assert.IsTrue(resumed, "AI never resumed after slowing");
+            Assert.IsFalse(enemy.IsMovingFast);
+        }
+
+        [UnityTest]
+        public IEnumerator AiOffWhileGrabbed()
+        {
+            Enemy enemy = CreateEnemy(new Vector2(1000f, -1000f));
+            yield return new WaitForFixedUpdate();
+            Assert.IsTrue(enemy.Movement.enabled);
+
+            enemy.OnGrabbed();
+            Assert.IsTrue(enemy.IsGrabbed);
+            Assert.IsFalse(enemy.Movement.enabled, "AI driving while grabbed");
+            yield return new WaitForSeconds(0.3f);
+            Assert.IsFalse(enemy.Movement.enabled, "AI driving while grabbed");
+
+            enemy.OnReleased();
+            enemy.Body.linearVelocity = Vector2.zero;
+            yield return new WaitForFixedUpdate();
+            Assert.IsTrue(enemy.Movement.enabled, "AI did not resume after release");
         }
 
         [UnityTest]
@@ -151,6 +187,8 @@ namespace BilliardSling.Tests
             Assert.IsTrue(enemy.KnockOut.IsKnockedOut);
             Assert.IsTrue(enemy.KnockOut.IsPermanent);
             Assert.IsTrue(enemy.CanBeGrabbed);
+            Assert.IsFalse(enemy.Movement.enabled, "dead enemy's AI still on");
+            Assert.AreEqual(enemy.KnockOut.KnockedOutColor, enemy.GetComponent<SpriteRenderer>().color, "dead enemy not tinted");
 
             enemy.Health.TakeDamage(10f);
             Assert.AreEqual(0f, enemy.Health.CurrentHealth);
@@ -162,34 +200,11 @@ namespace BilliardSling.Tests
                 yield return new WaitForSeconds(waitBeforeCheck);
                 Assert.IsTrue(enemy != null, "despawned too early");
                 Assert.IsTrue(enemy.KnockOut.IsKnockedOut, "dead enemy recovered");
+                Assert.IsFalse(enemy.Movement.enabled, "dead enemy's AI resumed");
             }
 
             yield return new WaitForSeconds(despawn - Mathf.Max(0f, waitBeforeCheck) + 0.3f);
             Assert.IsTrue(enemy == null, "dead enemy was not despawned");
-        }
-
-        [UnityTest]
-        public IEnumerator DoesNotRecoverWhileGrabbed()
-        {
-            Enemy enemy = CreateEnemy(Vector2.zero);
-            yield return null;
-
-            enemy.Health.TakeDamage(enemy.KnockOut.KnockOutThreshold);
-            float duration = enemy.KnockOut.KnockOutDuration;
-            yield return new WaitForSeconds(duration * 0.5f);
-
-            enemy.OnGrabbed();
-            Assert.IsTrue(enemy.IsGrabbed);
-            float remainingAtGrab = enemy.KnockOut.RemainingTime;
-            yield return new WaitForSeconds(duration + 0.5f);
-            Assert.IsTrue(enemy.KnockOut.IsKnockedOut, "recovered while grabbed");
-            Assert.IsFalse(enemy.Movement.enabled, "AI driving while grabbed");
-
-            enemy.OnReleased();
-            Assert.IsFalse(enemy.Movement.enabled, "AI resumed before recovering");
-            yield return new WaitForSeconds(remainingAtGrab + 0.2f);
-            Assert.IsFalse(enemy.KnockOut.IsKnockedOut, "did not recover after release");
-            Assert.IsTrue(enemy.Movement.enabled);
         }
 
         [UnityTest]

@@ -4,7 +4,7 @@ namespace BilliardSling
 {
     public interface IGrabbable
     {
-        bool CanBeGrabbed { get; }   // base enemy: true only while knocked out (incl. dead)
+        bool CanBeGrabbed { get; }   // base enemy: always true
         Rigidbody2D Body { get; }
         void OnGrabbed();            // tether attached; enemy must stop its own AI movement
         void OnReleased();           // tether detached/thrown
