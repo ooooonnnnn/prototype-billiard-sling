@@ -10,7 +10,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Level obstacles** — Level01 is enclosed by walls along the edges of the screen and has four static obstacles (two boxes, two circles) to bank off and take cover behind.
 - **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them), get knocked out (dark blue, inert, grabbable) by a single big hit or by death, recover from a non-lethal knock-out after a while, and are removed some time after death.
 - **Quick hit** (disabled) — the `PlayerQuickHit` component is disabled on the Player prefab, so it never fires (left click now belongs to the tether); the code, the `Flash` child and the tuned values are kept. When enabled, left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
-- **Tether / sling** — hold LMB to shoot a tether; it aims itself: at the closest grabbable (knocked-out) enemy within reach, else the closest projectile within reach, else the closest grabbable thing anywhere, else the closest (conscious) enemy anywhere, and only with no enemies and nothing to grab at the cursor (see [Tether](#tether-on-the-player) for the full rules). It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is fast it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
+- **Tether / sling** — hold LMB to shoot a tether; it aims itself: at the closest grabbable (knocked-out) enemy within reach, else the closest projectile within reach, else the closest grabbable thing anywhere, else the closest (conscious) enemy anywhere, and only with no enemies and nothing to grab at the cursor (see [Tether](#tether-on-the-player) for the full rules). It reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (a knocked-out enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is at or above the speed threshold it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
 - **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
 
 ## Controls
@@ -180,6 +180,7 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 | EnemyMovement | `separationWeight` | 1 | Strength of that push relative to seeking |
 | EnemyMovement | `enemyMask` | Enemy | Layers counted for separation (Nothing = this) |
 | Rigidbody2D | `linearDamping` | 0.1 | How fast knockback / sling motion decays |
+| SlingDamage | `damageMultiplier` | 1 (script default 1; not overridden in Enemy.prefab) | Per-object damage factor of a slung enemy |
 | EnemySpawner | `count` | 5 | Enemies spawned |
 | EnemySpawner | `areaCenter` / `areaSize` | (0, 0) / (15, 8); Level01: (0, 0) / (51, 28) | Spawn rectangle (enemy centers) |
 | EnemySpawner | `clearanceRadius` | 0.6 | Free radius required at a spawn point |
@@ -230,8 +231,9 @@ Scripts in `Assets/Scripts/Tether/`:
 
   Rules 1-4 alone are also available as the static `TryChoose(from, range, grabbableEnemyCentres, projectileCentres, consciousEnemyCentres, out aimPoint)` (false = nothing to aim at). Tests (and only tests) can replace the rule-5 cursor point with `SetCursorOverride(Vector2?)`; `null` goes back to the cursor. No tunables.
 - `TetherMouseInput` — on LMB down calls `Press(aim point)` with `TetherAutoAim`'s point (no press only when it has none); `Release()` on LMB up (`Mouse.current.leftButton`); RMB does nothing. Requires `TetherAutoAim`. Tests leave it off.
-- `SlingDamage` — on the grabbed body's Rigidbody2D GameObject; the tether adds it on the first grab if it is missing and sets its threshold and damage factor on every grab. The body is *armed* while held, and after a throw that was faster than the threshold, until the first physics step its speed is at or below the threshold (that also ends the throw effect: damage multiplier back to 1). A slow throw is not armed. While armed and faster than the threshold (speed going into the physics step), `OnCollisionEnter2D` with any collider that has an `IDamageable` (in its parents) deals `damageFactor * DamageMultiplier * mass * |relative velocity|` — once per contact (only on contact start).
-- Throw effect (strategy pattern): `IThrowEffect.Apply(Rigidbody2D body, SlingDamage sling)` and `IThrowEffectSource { IThrowEffect ThrowEffect }`. Each enemy subtype gets a source component; the base enemy uses `BaseEnemyThrowEffectSource` -> `DoubleSpeedAndDamageThrowEffect` (velocity x2, `DamageMultiplier` x2). No source on the target = no effect.
+- `SlingDamage` — on the grabbed body's Rigidbody2D GameObject; the tether adds it on the first grab if it is missing and sets its threshold and damage factor on every grab. The body is *armed* while held, and after a throw at or above the threshold, until the first physics step its speed is below the threshold (that also ends the throw effect: `EffectMultiplier` back to 1). A throw below the threshold is not armed. While armed and at or above the threshold (speed going into the physics step; damaging when speed >= threshold), `OnCollisionEnter2D` with any collider that has an `IDamageable` (in its parents) deals, once per contact (only on contact start):
+  `damage = momentum * ConversionFactor * Factor * EffectMultiplier`, with momentum = `mass * |relative velocity|`; ConversionFactor = the tether's `damageFactor` (pushed to `SlingDamage.DamageFactor` on every grab), Factor = the per-object serialized `damageMultiplier` (default 1; 0 = deals no damage), EffectMultiplier = runtime throw-effect multiplier (1 normally). Below the threshold the damage is 0.
+- Throw effect (strategy pattern): `IThrowEffect.Apply(Rigidbody2D body, SlingDamage sling)` and `IThrowEffectSource { IThrowEffect ThrowEffect }`. Each enemy subtype gets a source component; the base enemy uses `BaseEnemyThrowEffectSource` -> `DoubleSpeedAndDamageThrowEffect` (velocity x2, `EffectMultiplier` x2, back to 1 when the body slows below the threshold). No source on the target = no effect.
 
 #### Tunable values (Tether, on the Player prefab)
 
@@ -241,17 +243,17 @@ Scripts in `Assets/Scripts/Tether/`:
 | `maxDistance` | 5 | Grab reach, units: distance the tip travels before reeling back without a grab |
 | `ropeLength` | 5 | Rope length while grabbing, units: the joint's max distance whatever the grab distance (a body grabbed farther is pulled in to it) |
 | `reelSpeed` | 30 | Speed of the tip reeling back, units/s |
-| `fastSpeedThreshold` | 3.5 | Above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect. With a 5-unit rope and a knocked-out enemy (mass 1), circling swings peak at about 5.7-6.4 u/s, and a straight drag at full player speed reaches about 5.9 u/s when the rope snaps taut (both measured with enemy linear damping 0.5; the prefab now uses 0.1, so swings can be faster) |
-| `damageFactor` | 1 | Damage = factor * mass * impact speed (x the throw multiplier) |
+| `fastSpeedThreshold` | 3.5 | At or above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect. With a 5-unit rope and a knocked-out enemy (mass 1), circling swings peak at about 5.7-6.4 u/s, and a straight drag at full player speed reaches about 5.9 u/s when the rope snaps taut (both measured with enemy linear damping 0.5; the prefab now uses 0.1, so swings can be faster) |
+| `damageFactor` | 1 | ConversionFactor: damage = mass * impact speed * this * the body's `SlingDamage.damageMultiplier` * the throw-effect `EffectMultiplier` |
 | `tipHitMask` | Default, Obstacle, Enemy, Grabbable (prefab; script default Everything) | Layers the tip can hit (the player's own colliders are always skipped) |
 | `lineColor` | white | Tether line color |
-| `fastLineColor` | (1, 0.3, 0.2) red | Line color while the grabbed body is above the threshold |
+| `fastLineColor` | (1, 0.3, 0.2) red | Line color while the grabbed body is at or above the threshold |
 
 ### Inanimate grabbables (Grabbable.prefab)
 
-- `InanimateGrabbable` (IGrabbable): `CanBeGrabbed` is always true, `Body` is its Rigidbody2D, `OnGrabbed` / `OnReleased` do nothing. No health (not an IDamageable: hits don't hurt it), no AI, no `IThrowEffectSource`, so a fast throw keeps its velocity and damage multiplier 1.
-- Damage comes from its `SlingDamage`, exactly as for a slung enemy: while held, and after a throw faster than the tether's `fastSpeedThreshold` until it slows to it, hitting an `IDamageable` (e.g. an enemy) deals `damageFactor * mass * |relative velocity|`, once per contact. Not armed (lying around, or knocked by something else) it deals no damage.
-- Layer **`Grabbable`** (user layer 8). Root (scale 1): Rigidbody2D (Dynamic, gravity scale 0, mass 0.2, linear damping 0.1, Interpolate, Continuous, rotation frozen), BoxCollider2D (size 1 x 1, material Bouncy), InanimateGrabbable, SlingDamage. Child `Visual` (layer Grabbable, scale 1): SpriteRenderer (Square, ochre (0.8, 0.65, 0.2), sorting order 0). Resize like any other prefab (Visual scale + collider size).
+- `InanimateGrabbable` (IGrabbable): `CanBeGrabbed` is always true, `Body` is its Rigidbody2D, `OnGrabbed` / `OnReleased` do nothing. No health (not an IDamageable: hits don't hurt it), no AI, no `IThrowEffectSource`, so a fast throw keeps its velocity and `EffectMultiplier` 1.
+- Damage comes from its `SlingDamage`, exactly as for a slung enemy: while held, and after a throw at or above the tether's `fastSpeedThreshold` until it slows below it, hitting an `IDamageable` (e.g. an enemy) deals `mass * |relative velocity| * damageFactor * damageMultiplier` (no throw effect, so `EffectMultiplier` 1), once per contact. Not armed (lying around, or knocked by something else) it deals no damage.
+- Layer **`Grabbable`** (user layer 8). Root (scale 1): Rigidbody2D (Dynamic, gravity scale 0, mass 1, linear damping 0.1, Interpolate, Continuous, rotation frozen), BoxCollider2D (size 1 x 1, material Bouncy), InanimateGrabbable, SlingDamage. Child `Visual` (layer Grabbable, scale 1): SpriteRenderer (Square, ochre (0.8, 0.65, 0.2), sorting order 0). Resize like any other prefab (Visual scale + collider size).
 - The Player's `tipHitMask` includes Grabbable, and Level01's EnemySpawner `blockingMask` includes it so enemies don't spawn on top of them. Enemy steering does **not** avoid them (its `avoidMask` is still Obstacle + Enemy): enemies chasing the player push into them and shove them around, so during play they drift from their start positions.
 - Level01: four instances under the root object `Grabbables`, at fixed positions, point-symmetric about the origin, in open space (more than 9 units from the spawn, clear of the obstacles and walls, and off the paths `LevelBoundsTests` drives the player along):
 
@@ -266,11 +268,12 @@ Scripts in `Assets/Scripts/Tether/`:
 
 | Component | Field | Default | Meaning |
 |---|---|---|---|
-| Rigidbody2D | `mass` | 0.2 | Damage scales with it (damage = factor * mass * impact speed) |
+| Rigidbody2D | `mass` | 1 | Damage scales with it (damage = mass * impact speed * factors) |
+| SlingDamage | `damageMultiplier` | 10 (script default 1) | Per-object damage factor (Factor in the formula); 0 = deals no damage |
 | Rigidbody2D | `linearDamping` | 0.1 | How fast a thrown / knocked grabbable slows down |
 | Visual SpriteRenderer | `color` | ochre (0.8, 0.65, 0.2) | Placeholder colour |
 
-Threshold and damage factor are the tether's (`fastSpeedThreshold`, `damageFactor`); the tether sets them on the `SlingDamage` on every grab.
+Threshold and conversion factor are the tether's (`fastSpeedThreshold`, `damageFactor`); the tether sets them on the `SlingDamage` on every grab. `damageMultiplier` is the per-object part and lives on the prefab.
 
 ## Tests
 
@@ -311,14 +314,14 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - tip stops on a wall thinner than one step (no tunneling) and reels back; tip stops on an ungrabbable target without grabbing it;
 - the tip's reach is `maxDistance` even with a different `ropeLength` (set through reflection in the tests);
 - grabs a grabbable at 1.5 units with `ropeLength` 3, at 4 with `ropeLength` 3 and at 4 with `ropeLength` 7 (`maxDistance` 5; OnGrabbed, joint length = `ropeLength` every time, max-distance-only): grabbed inside the rope length the rope is slack (the body stays put), grabbed beyond it the body is pulled in to `ropeLength` without a violent snap; when flung outward the body goes out to `ropeLength` but never past it; release removes the joint and calls OnReleased;
-- a fast held body hitting an IDamageable deals one hit of factor * mass * speed (checked for two masses and two speeds); a slow one deals none;
-- a release above the threshold doubles velocity and damage (one hit of 2 * mass * doubled speed), and the effect ends once the body is stopped; a release below it keeps the velocity, no effect, no damage.
+- a fast held body hitting an IDamageable deals one hit of factor * mass * speed (checked for two masses and two speeds); one below the threshold deals none;
+- a release at or above the threshold doubles velocity and damage (one hit of 2 * mass * doubled speed), and the effect ends once the body is stopped; a release below the threshold keeps the velocity, no effect, no damage.
 
 `InanimateGrabbableTests.cs` (objects built like Grabbable.prefab, far from the origin):
 
 - the tether grabs an InanimateGrabbable (joint to its body, held), releases it, and it stays grabbable;
 - a fast held grabbable hitting an IDamageable deals one hit of factor * mass * speed (two masses, two speeds);
-- a fast throw applies no effect (velocity not doubled, multiplier stays 1) but is armed and deals one hit of mass * speed.
+- a fast throw applies no effect (velocity not doubled, `EffectMultiplier` stays 1) but is armed and deals one hit of mass * speed.
 
 `TetherAutoAimTests.cs` (real `Enemy` objects built in code with AI off, knocked out through `Health` where a grabbable enemy is needed; test-only `TestGrabbable`s as projectiles; objects built far from the origin, and any enemy/grabbable already in the scene is deactivated for the test and restored after):
 
