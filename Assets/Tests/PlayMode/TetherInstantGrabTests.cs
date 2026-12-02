@@ -148,7 +148,8 @@ namespace BilliardSling.Tests
 
             Assert.IsFalse(tether.VisualTipTravelling, "visual tip never reached the moving body");
             Assert.Greater(Centre(target).y - Origin.y, 0.1f, "test premise: body moved");
-            Assert.AreEqual(0f, (tether.TipPosition - Centre(target)).magnitude, 0.01f, "tip not on the moved body");
+            // The tip reaches the body's centre in FixedUpdate; the physics step after it moves the body one more step.
+            Assert.AreEqual(0f, (tether.TipPosition - Centre(target)).magnitude, 5f * Time.fixedDeltaTime + 0.01f, "tip not on the moved body");
             tether.Release();
         }
 
