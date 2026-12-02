@@ -16,6 +16,11 @@ namespace BilliardSling
     /// if it is at or above <see cref="FastSpeedThreshold"/>, gets its subtype's
     /// <see cref="IThrowEffect"/> (looked up through <see cref="IThrowEffectSource"/>).
     ///
+    /// Instant grab: <see cref="Press(Vector2, IGrabbable)"/> with a grabbable target whose centre is
+    /// within <see cref="MaxDistance"/> of the player attaches it at once (no hit detection, so
+    /// nothing in between blocks it). Only the visual tip then travels from the player to the body
+    /// at <see cref="TipSpeed"/>, following it; the line goes player -> tip until it arrives.
+    ///
     /// Input is injected: <see cref="TetherMouseInput"/> calls Press/Release from the left mouse button,
     /// tests call them directly.
     /// </summary>
@@ -64,6 +69,7 @@ namespace BilliardSling
         private Rigidbody2D grabbedBody;
         private SlingDamage grabbedSling;
         private DistanceJoint2D joint;
+        private bool visualTipTravelling;
 
         public TetherState State { get; private set; } = TetherState.Idle;
         public Vector2 TipPosition => tip;
@@ -75,12 +81,30 @@ namespace BilliardSling
         public float DamageFactor => damageFactor;
         public IGrabbable Grabbed => grabbed;
         public DistanceJoint2D Joint => joint;
+        /// <summary>Attached by an instant grab and the visual tip has not reached the body yet.</summary>
+        public bool VisualTipTravelling => visualTipTravelling;
 
-        /// <summary>Button down: shoot the tip toward <paramref name="aimWorld"/> (ignored unless idle).</summary>
-        public void Press(Vector2 aimWorld)
+        /// <summary>Button down with no target: shoot the tip toward <paramref name="aimWorld"/> (ignored unless idle).</summary>
+        public void Press(Vector2 aimWorld) => Press(aimWorld, null);
+
+        /// <summary>
+        /// Button down: if <paramref name="target"/> is grabbable and its centre is within
+        /// <see cref="MaxDistance"/>, grab it at once (only the visual tip travels); otherwise shoot the
+        /// tip toward <paramref name="aimWorld"/> as usual. Ignored unless idle.
+        /// </summary>
+        public void Press(Vector2 aimWorld, IGrabbable target)
         {
             if (State != TetherState.Idle)
                 return;
+
+            if (target != null && target.CanBeGrabbed && target.Body != null
+                && Vector2.Distance(playerBody.position, target.Body.position) <= maxDistance)
+            {
+                tip = playerBody.position;
+                Attach(target);
+                visualTipTravelling = true;
+                return;
+            }
 
             Vector2 toAim = aimWorld - playerBody.position;
             if (toAim.sqrMagnitude < 1e-8f)
@@ -133,6 +157,8 @@ namespace BilliardSling
                 case TetherState.Attached:
                     if (grabbedBody == null)
                         Detach();
+                    else if (visualTipTravelling)
+                        StepVisualTip();
                     break;
             }
         }
@@ -181,6 +207,15 @@ namespace BilliardSling
                 }
             }
             return found;
+        }
+
+        /// <summary>Instant grab: the visual tip moves toward the grabbed body's current centre (no hit detection).</summary>
+        private void StepVisualTip()
+        {
+            Vector2 target = grabbedBody.position;
+            tip = Vector2.MoveTowards(tip, target, tipSpeed * Time.fixedDeltaTime);
+            if ((tip - target).sqrMagnitude < 1e-6f)
+                visualTipTravelling = false;
         }
 
         private void StepRetracting()
@@ -245,6 +280,7 @@ namespace BilliardSling
             grabbed = null;
             grabbedBody = null;
             grabbedSling = null;
+            visualTipTravelling = false;
             State = TetherState.Idle;
         }
 
@@ -261,7 +297,7 @@ namespace BilliardSling
             Color color = lineColor;
             if (State == TetherState.Attached && grabbedBody != null)
             {
-                end = grabbedBody.transform.position;
+                end = visualTipTravelling ? new Vector3(tip.x, tip.y, start.z) : grabbedBody.transform.position;
                 if (grabbedBody.linearVelocity.magnitude >= fastSpeedThreshold)
                     color = fastLineColor;
             }

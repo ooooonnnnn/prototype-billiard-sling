@@ -29,6 +29,8 @@ namespace BilliardSling
         private readonly List<Vector2> grabbableEnemyCentres = new List<Vector2>();
         private readonly List<Vector2> projectileCentres = new List<Vector2>();
         private readonly List<Vector2> consciousEnemyCentres = new List<Vector2>();
+        private readonly List<IGrabbable> grabbableEnemies = new List<IGrabbable>();
+        private readonly List<IGrabbable> projectiles = new List<IGrabbable>();
         private Tether tether;
         private Rigidbody2D playerBody;
         private Vector2? cursorOverride;
@@ -46,12 +48,23 @@ namespace BilliardSling
         /// Point to fire at now: the chosen target's centre, else (nothing to grab) the cursor's world
         /// point; false only when there is neither a target nor a cursor point.
         /// </summary>
-        public bool TryGetAimPoint(out Vector2 aimPoint)
+        public bool TryGetAimPoint(out Vector2 aimPoint) => TryGetAimTarget(out aimPoint, out _);
+
+        /// <summary>
+        /// Like <see cref="TryGetAimPoint"/>, also giving the chosen grabbable (grabbable enemy or
+        /// projectile, rules 1-3); null for a conscious enemy (rule 4) or the cursor (rule 5).
+        /// </summary>
+        public bool TryGetAimTarget(out Vector2 aimPoint, out IGrabbable target)
         {
+            target = null;
             CollectCandidates();
             if (TryChoose(playerBody.position, tether.MaxDistance, grabbableEnemyCentres, projectileCentres,
                     consciousEnemyCentres, out aimPoint))
+            {
+                target = FindAt(aimPoint, grabbableEnemyCentres, grabbableEnemies)
+                         ?? FindAt(aimPoint, projectileCentres, projectiles);
                 return true;
+            }
             if (cursorOverride.HasValue)
             {
                 aimPoint = cursorOverride.Value;
@@ -81,6 +94,14 @@ namespace BilliardSling
             return true;
         }
 
+        private static IGrabbable FindAt(Vector2 point, List<Vector2> centres, List<IGrabbable> grabbables)
+        {
+            for (int i = 0; i < centres.Count; i++)
+                if (centres[i] == point)
+                    return grabbables[i];
+            return null;
+        }
+
         private static bool TryClosest(Vector2 from, IReadOnlyList<Vector2> centres, out Vector2 closest, out float distance)
         {
             closest = default;
@@ -102,12 +123,20 @@ namespace BilliardSling
             grabbableEnemyCentres.Clear();
             projectileCentres.Clear();
             consciousEnemyCentres.Clear();
+            grabbableEnemies.Clear();
+            projectiles.Clear();
 
             foreach (Enemy enemy in FindObjectsByType<Enemy>(FindObjectsInactive.Exclude))
             {
                 if (enemy.gameObject == gameObject)
                     continue;
-                (enemy.CanBeGrabbed ? grabbableEnemyCentres : consciousEnemyCentres).Add(Centre(enemy, enemy.Body));
+                if (enemy.CanBeGrabbed)
+                {
+                    grabbableEnemyCentres.Add(Centre(enemy, enemy.Body));
+                    grabbableEnemies.Add(enemy);
+                }
+                else
+                    consciousEnemyCentres.Add(Centre(enemy, enemy.Body));
             }
 
             foreach (MonoBehaviour behaviour in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude))
@@ -117,7 +146,10 @@ namespace BilliardSling
                 if (behaviour.GetComponent<Enemy>() != null)
                     continue; // an enemy's own extra IGrabbable counts as the enemy
                 if (grabbable.CanBeGrabbed)
+                {
                     projectileCentres.Add(Centre(behaviour, grabbable.Body));
+                    projectiles.Add(grabbable);
+                }
             }
         }
 
