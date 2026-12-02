@@ -21,6 +21,10 @@ namespace BilliardSling
     /// nothing in between blocks it). Only the visual tip then travels from the player to the body
     /// at <see cref="TipSpeed"/>, following it; the line goes player -> tip until it arrives.
     ///
+    /// While attached, the body's <see cref="TetheredCollisionImmunity"/> (added on the first grab if
+    /// missing) keeps contacts with other rigidbodies from changing its velocity; it is turned off again
+    /// on release.
+    ///
     /// Input is injected: <see cref="TetherMouseInput"/> calls Press/Release from the left mouse button,
     /// tests call them directly.
     /// </summary>
@@ -68,6 +72,7 @@ namespace BilliardSling
         private IGrabbable grabbed;
         private Rigidbody2D grabbedBody;
         private SlingDamage grabbedSling;
+        private TetheredCollisionImmunity grabbedImmunity;
         private DistanceJoint2D joint;
         private bool visualTipTravelling;
 
@@ -236,6 +241,11 @@ namespace BilliardSling
                 grabbedSling = grabbedBody.gameObject.AddComponent<SlingDamage>();
             grabbedSling.Configure(fastSpeedThreshold, damageFactor);
 
+            grabbedImmunity = grabbedBody.GetComponent<TetheredCollisionImmunity>();
+            if (grabbedImmunity == null)
+                grabbedImmunity = grabbedBody.gameObject.AddComponent<TetheredCollisionImmunity>();
+            grabbedImmunity.enabled = true;
+
             joint = gameObject.AddComponent<DistanceJoint2D>();
             joint.connectedBody = grabbedBody;
             joint.autoConfigureConnectedAnchor = false;
@@ -277,6 +287,9 @@ namespace BilliardSling
                 Destroy(joint);
             }
             joint = null;
+            if (grabbedImmunity != null)
+                grabbedImmunity.enabled = false;
+            grabbedImmunity = null;
             grabbed = null;
             grabbedBody = null;
             grabbedSling = null;
