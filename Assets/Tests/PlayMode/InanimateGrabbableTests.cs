@@ -163,7 +163,7 @@ namespace BilliardSling.Tests
             // No effect: velocity not doubled, multiplier stays 1, but the throw is armed.
             Assert.AreEqual(10f, body.linearVelocity.y, Tolerance, "velocity changed by a throw effect");
             Assert.AreEqual(0f, body.linearVelocity.x, Tolerance);
-            Assert.AreEqual(1f, sling.DamageMultiplier, Tolerance, "damage multiplier changed");
+            Assert.AreEqual(1f, sling.EffectMultiplier, Tolerance, "effect multiplier changed");
             Assert.IsTrue(sling.IsThrown);
             Assert.IsTrue(sling.IsDamaging);
 
@@ -173,7 +173,7 @@ namespace BilliardSling.Tests
             // factor 1 * multiplier 1 * mass 2 * impact speed 10.
             Assert.AreEqual(20f, wall.Hits[0], 20f * 0.05f);
             Assert.IsFalse(sling.IsThrown);
-            Assert.AreEqual(1f, sling.DamageMultiplier, Tolerance);
+            Assert.AreEqual(1f, sling.EffectMultiplier, Tolerance);
         }
     }
 }

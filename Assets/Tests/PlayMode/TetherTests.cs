@@ -349,7 +349,7 @@ namespace BilliardSling.Tests
             Assert.IsNull(tether.Joint);
             Assert.AreEqual(20f, body.linearVelocity.y, Tolerance, "speed not doubled");
             Assert.AreEqual(0f, body.linearVelocity.x, Tolerance);
-            Assert.AreEqual(2f, sling.DamageMultiplier, Tolerance, "damage not doubled");
+            Assert.AreEqual(2f, sling.EffectMultiplier, Tolerance, "damage not doubled");
             Assert.IsTrue(sling.IsThrown);
             Assert.IsTrue(sling.IsDamaging);
 
@@ -363,7 +363,7 @@ namespace BilliardSling.Tests
             Assert.LessOrEqual(body.linearVelocity.magnitude, sling.SpeedThreshold);
             Assert.IsFalse(sling.IsThrown);
             Assert.IsFalse(sling.IsDamaging);
-            Assert.AreEqual(1f, sling.DamageMultiplier, Tolerance);
+            Assert.AreEqual(1f, sling.EffectMultiplier, Tolerance);
         }
 
         [UnityTest]
@@ -384,7 +384,7 @@ namespace BilliardSling.Tests
 
             Assert.AreEqual(1, target.ReleasedCount);
             Assert.AreEqual(2f, body.linearVelocity.y, Tolerance, "velocity changed on a slow release");
-            Assert.AreEqual(1f, sling.DamageMultiplier, Tolerance);
+            Assert.AreEqual(1f, sling.EffectMultiplier, Tolerance);
             Assert.IsFalse(sling.IsThrown);
             Assert.IsFalse(sling.IsDamaging);
 

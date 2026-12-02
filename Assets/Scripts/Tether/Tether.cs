@@ -13,7 +13,7 @@ namespace BilliardSling
     /// a slack rope that only goes taut at that length, so moving the player swings it (a body grabbed
     /// farther than that is pulled in to it).
     /// <see cref="Release"/> while attached throws it: the joint goes, the body keeps its velocity and,
-    /// if it is faster than <see cref="FastSpeedThreshold"/>, gets its subtype's
+    /// if it is at or above <see cref="FastSpeedThreshold"/>, gets its subtype's
     /// <see cref="IThrowEffect"/> (looked up through <see cref="IThrowEffectSource"/>).
     ///
     /// Input is injected: <see cref="TetherMouseInput"/> calls Press/Release from the left mouse button,
@@ -36,10 +36,10 @@ namespace BilliardSling
         [Tooltip("Speed of the tip while reeling back to the player, units/s.")]
         [SerializeField, Min(0.01f)] private float reelSpeed = 30f;
 
-        [Tooltip("A grabbed/thrown body faster than this (units/s) is damaging; a throw faster than this gets the throw effect.")]
+        [Tooltip("A grabbed/thrown body at or above this speed (units/s) is damaging; a throw at or above it gets the throw effect.")]
         [SerializeField, Min(0f)] private float fastSpeedThreshold = 3.5f;
 
-        [Tooltip("Damage = factor * mass * impact speed (times the throw effect multiplier).")]
+        [Tooltip("Global conversion factor: damage = mass * impact speed * this * the body's SlingDamage damageMultiplier (times the throw effect multiplier).")]
         [SerializeField, Min(0f)] private float damageFactor = 1f;
 
         [Tooltip("Layers the tip can hit. Anything hit that is not a grabbable IGrabbable makes it reel back.")]
@@ -48,7 +48,7 @@ namespace BilliardSling
         [Tooltip("Line color.")]
         [SerializeField] private Color lineColor = Color.white;
 
-        [Tooltip("Line color while the grabbed body is faster than the fast-speed threshold (it is damaging).")]
+        [Tooltip("Line color while the grabbed body is at or above the fast-speed threshold (it is damaging).")]
         [SerializeField] private Color fastLineColor = new Color(1f, 0.3f, 0.2f);
 
         private readonly List<RaycastHit2D> hits = new List<RaycastHit2D>();
@@ -262,7 +262,7 @@ namespace BilliardSling
             if (State == TetherState.Attached && grabbedBody != null)
             {
                 end = grabbedBody.transform.position;
-                if (grabbedBody.linearVelocity.magnitude > fastSpeedThreshold)
+                if (grabbedBody.linearVelocity.magnitude >= fastSpeedThreshold)
                     color = fastLineColor;
             }
             else

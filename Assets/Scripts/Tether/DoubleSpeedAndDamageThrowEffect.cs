@@ -9,12 +9,12 @@ namespace BilliardSling
     public class DoubleSpeedAndDamageThrowEffect : IThrowEffect
     {
         public const float SpeedMultiplier = 2f;
-        public const float DamageMultiplier = 2f;
+        public const float EffectDamageMultiplier = 2f;
 
         public void Apply(Rigidbody2D body, SlingDamage sling)
         {
             body.linearVelocity *= SpeedMultiplier;
-            sling.DamageMultiplier *= DamageMultiplier;
+            sling.EffectMultiplier *= EffectDamageMultiplier;
         }
     }
 }
