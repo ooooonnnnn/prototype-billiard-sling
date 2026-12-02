@@ -116,8 +116,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: baf47e753a22c6e4ebd4beb2bc318593, type: 3}
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.PlayerMovement
-  maxSpeed: 6
-  acceleration: 60
+  maxSpeed: 12
+  acceleration: 120
   arrivalRadius: 1.5
   stopRadius: 0.01
   worldCamera: {fileID: 0}

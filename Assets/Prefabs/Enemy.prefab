@@ -289,6 +289,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7dd45c1089a484e4fac0fa1a5f03be66, type: 3}
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.SlingDamage
+  damageMultiplier: 10
 --- !u!1 &2538668137835519897
 GameObject:
   m_ObjectHideFlags: 0
