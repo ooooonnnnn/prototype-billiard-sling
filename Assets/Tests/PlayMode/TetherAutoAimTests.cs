@@ -96,12 +96,6 @@ namespace BilliardSling.Tests
             return go.AddComponent<TestGrabbable>();
         }
 
-        private static void KnockOut(Enemy enemy)
-        {
-            enemy.Health.TakeDamage(enemy.KnockOut.KnockOutThreshold);
-            Assert.IsTrue(enemy.CanBeGrabbed, "test premise: knocked-out enemy is grabbable");
-        }
-
         private static void AssertAimsAt(TetherAutoAim aim, Vector2 expectedRelative)
         {
             Assert.IsTrue(aim.TryGetAimPoint(out Vector2 point), "no target chosen");
@@ -112,46 +106,40 @@ namespace BilliardSling.Tests
         // ---------- flowchart branches (component, scene objects) ----------
 
         [UnityTest]
-        public IEnumerator Rule1_GrabbableEnemyInRangeBeatsCloserProjectileAndConsciousEnemy()
+        public IEnumerator Rule1_ConsciousEnemyInRangeIsGrabbableAndBeatsCloserProjectile()
         {
             TetherAutoAim aim = CreatePlayer();
             Assert.AreEqual(5f, TetherOf(aim).MaxDistance, Tolerance, "test premise: reach 5");
-            Enemy knocked = CreateEnemy(new Vector2(4f, 0f));
-            CreateEnemy(new Vector2(-1f, 0f));        // conscious, closer
+            Enemy enemy = CreateEnemy(new Vector2(4f, 0f));
             CreateGrabbable(new Vector2(0f, 2f));     // projectile, closer
             yield return new WaitForFixedUpdate();
-            KnockOut(knocked);
+            Assert.IsTrue(enemy.CanBeGrabbed, "test premise: every enemy is grabbable");
+            Assert.IsFalse(enemy.KnockOut.IsKnockedOut, "test premise: enemy is conscious");
 
             AssertAimsAt(aim, new Vector2(4f, 0f));
         }
 
         [UnityTest]
-        public IEnumerator Rule1_ClosestOfSeveralGrabbableEnemiesInRange()
+        public IEnumerator Rule1_ClosestOfSeveralEnemiesInRange()
         {
             TetherAutoAim aim = CreatePlayer();
-            Enemy a = CreateEnemy(new Vector2(3f, 0f));
-            Enemy b = CreateEnemy(new Vector2(0f, -2f));
-            Enemy c = CreateEnemy(new Vector2(1.5f, 1.5f)); // 2.12 away: not the closest
-            CreateEnemy(new Vector2(1f, 0f));                 // conscious: ignored by rule 1
+            CreateEnemy(new Vector2(3f, 0f));
+            CreateEnemy(new Vector2(0f, -2f));
+            CreateEnemy(new Vector2(1.5f, 1.5f));     // 2.12 away: not the closest
             yield return new WaitForFixedUpdate();
-            KnockOut(a);
-            KnockOut(b);
-            KnockOut(c);
 
             AssertAimsAt(aim, new Vector2(0f, -2f));
         }
 
         [UnityTest]
-        public IEnumerator Rule2_ProjectileInRangeBeatsConsciousEnemyInRange()
+        public IEnumerator Rule2_ProjectileInRangeBeatsEnemyOutOfRange()
         {
             TetherAutoAim aim = CreatePlayer();
-            CreateEnemy(new Vector2(1f, 0f));         // conscious, closer, in range
-            Enemy far = CreateEnemy(new Vector2(20f, 0f));
+            CreateEnemy(new Vector2(20f, 0f));        // grabbable, but out of range
             CreateGrabbable(new Vector2(4f, 0f));
             CreateGrabbable(new Vector2(0f, 3f));
             CreateGrabbable(new Vector2(-4.5f, 0f));
             yield return new WaitForFixedUpdate();
-            KnockOut(far);                            // grabbable enemy, but out of range
 
             AssertAimsAt(aim, new Vector2(0f, 3f));
         }
@@ -160,41 +148,26 @@ namespace BilliardSling.Tests
         public IEnumerator Rule3_ClosestGrabbableAnyDistance_Projectile()
         {
             TetherAutoAim aim = CreatePlayer();
-            CreateEnemy(new Vector2(2f, 0f));         // conscious, in range
-            Enemy knocked = CreateEnemy(new Vector2(0f, 12f));
+            CreateEnemy(new Vector2(0f, 12f));
             CreateGrabbable(new Vector2(-8f, 0f));
             CreateGrabbable(new Vector2(10f, 0f));
             yield return new WaitForFixedUpdate();
-            KnockOut(knocked);
 
             AssertAimsAt(aim, new Vector2(-8f, 0f));
         }
 
         [UnityTest]
-        public IEnumerator Rule3_ClosestGrabbableAnyDistance_GrabbableEnemy()
+        public IEnumerator Rule3_ClosestGrabbableAnyDistance_Enemy()
         {
             TetherAutoAim aim = CreatePlayer();
-            CreateEnemy(new Vector2(2f, 0f));         // conscious, in range
-            Enemy knocked = CreateEnemy(new Vector2(0f, -7f));
-            CreateGrabbable(new Vector2(9f, 0f));
-            yield return new WaitForFixedUpdate();
-            KnockOut(knocked);
-
-            AssertAimsAt(aim, new Vector2(0f, -7f));
-        }
-
-        [UnityTest]
-        public IEnumerator Rule4_NothingGrabbableAimsAtClosestEnemy()
-        {
-            TetherAutoAim aim = CreatePlayer();
+            CreateEnemy(new Vector2(0f, -7f));
             CreateEnemy(new Vector2(20f, 0f));
-            CreateEnemy(new Vector2(0f, -12f));
-            CreateEnemy(new Vector2(3f, 3f));
+            CreateGrabbable(new Vector2(9f, 0f));
             TestGrabbable locked = CreateGrabbable(new Vector2(1f, 0f));
             locked.canBeGrabbed = false;              // not grabbable right now: not a candidate
             yield return new WaitForFixedUpdate();
 
-            AssertAimsAt(aim, new Vector2(3f, 3f));
+            AssertAimsAt(aim, new Vector2(0f, -7f));
         }
 
         [UnityTest]
@@ -256,7 +229,7 @@ namespace BilliardSling.Tests
             Assert.IsTrue(TetherAutoAim.TryChoose(from, 5f,
                 L(new Vector2(6f, 0f)), L(new Vector2(5.5f, 0f), new Vector2(0f, 4f), new Vector2(3f, 0f)),
                 L(new Vector2(1f, 0f)), out p));
-            Assert.AreEqual(new Vector2(3f, 0f), p, "2: closest projectile in range, over a closer conscious enemy");
+            Assert.AreEqual(new Vector2(3f, 0f), p, "2: closest projectile in range, over a closer rule-4 enemy");
 
             Assert.IsTrue(TetherAutoAim.TryChoose(from, 5f,
                 L(new Vector2(30f, 0f), new Vector2(0f, 9f)), L(new Vector2(10f, 0f)), L(new Vector2(1f, 0f)), out p));
@@ -268,7 +241,7 @@ namespace BilliardSling.Tests
 
             Assert.IsTrue(TetherAutoAim.TryChoose(from, 5f, none, none,
                 L(new Vector2(20f, 0f), new Vector2(0f, -8f)), out p));
-            Assert.AreEqual(new Vector2(0f, -8f), p, "4: nothing grabbable -> closest enemy");
+            Assert.AreEqual(new Vector2(0f, -8f), p, "4: nothing grabbable -> closest enemy (list-level only: enemies are always grabbable now)");
         }
     }
 }
