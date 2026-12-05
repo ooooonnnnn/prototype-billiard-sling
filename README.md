@@ -12,6 +12,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Quick hit** (disabled) — the `PlayerQuickHit` component is disabled on the Player prefab, so it never fires (left click now belongs to the tether); the code, the `Flash` child and the tuned values are kept. When enabled, left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
 - **Tether / sling** — hold LMB to shoot a tether; it aims itself: at the closest enemy within reach (every enemy is grabbable), else the closest projectile within reach, else the closest grabbable thing anywhere, and only with no enemies and nothing to grab at the cursor (see [Tether](#tether-on-the-player) for the full rules). If the auto-aimed target is grabbable and within the tether's reach (`maxDistance`, centre distance), it is grabbed instantly on press, even with obstacles in between; only the drawn tip still travels out to it at `tipSpeed`. Otherwise the tip flies as a real projectile: it reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (an enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is at or above the speed threshold it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
 - **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
+- **Targets** (prefabs only, none placed in Level01 yet) — static level pieces with a green hittable circle and a grey non-hittable frame. Hitting the hittable part with a damaging projectile (any slung/thrown body, while it would deal damage) scores its value; the frame only bounces. A **target group** holds several targets, one of them the final target, which scores extra points. Score is raised through `ScoreEvents`.
 
 ## Controls
 
@@ -42,11 +43,15 @@ Assets/
     Enemy/EnemySpawner.cs     spawns N enemies at random free points on level start
     Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy") and mask helpers
     Tether/                   Tether, TetherAutoAim, TetherMouseInput, SlingDamage, throw-effect strategy
+    Score/ScoreEvents.cs      shared score contract: ScoreEvents.Gain(amount, worldPosition) raises ScoreGained
+    Targets/                  Target, HittableCollider, TargetGroup
   Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
   Prefabs/ObstacleBox.prefab     gray square (Visual), BoxCollider2D, Obstacle layer (walls + box obstacles)
   Prefabs/ObstacleCircle.prefab  gray circle (Visual), CircleCollider2D, Obstacle layer
   Prefabs/Enemy.prefab           physics + logic on the root, sprite on child "Visual", HealthBar child
   Prefabs/Grabbable.prefab       ochre square (Visual), BoxCollider2D, dynamic body, Grabbable layer
+  Prefabs/Target.prefab          static target: grey Frame box (non-hittable) + green Hittable circle, Obstacle layer
+  Prefabs/TargetGroup.prefab     two Target instances, one of them the final target (bonus)
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
@@ -91,6 +96,8 @@ Every prefab separates physics/logic from visuals:
 | Player | Rigidbody2D, CircleCollider2D (r 0.5), PlayerMovement, PlayerQuickHit (disabled), LineRenderer, Tether, TetherAutoAim, TetherMouseInput | Circle, light blue, scale 1 | `Flash` |
 | Enemy | Rigidbody2D, CircleCollider2D (r 0.5), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage | Circle, red, scale 1 | `HealthBar` |
 | Grabbable | Rigidbody2D, BoxCollider2D (size 1 x 1), InanimateGrabbable, SlingDamage | Square, ochre, scale 1 | |
+| Target | Target (no collider) | (none on the root) | `Frame` and `Hittable`, each with its own collider and `Visual` (see [Targets](#targets-targetprefab-targetgroupprefab)) |
+| TargetGroup | TargetGroup (no collider) | (none) | Target instances `Target_A`, `Target_Final` |
 | ObstacleBox | BoxCollider2D (size 1 x 1) | Square, grey, scale 1 | |
 | ObstacleCircle | CircleCollider2D (r 0.5) | Circle, grey, scale 1 | |
 
@@ -281,6 +288,27 @@ Scripts in `Assets/Scripts/Tether/`:
 
 Threshold and conversion factor are the tether's (`fastSpeedThreshold`, `damageFactor`); the tether sets them on the `SlingDamage` on every grab. `damageMultiplier` is the per-object part and lives on the prefab.
 
+### Targets (Target.prefab, TargetGroup.prefab)
+
+Prefabs only: no targets or groups are placed in Level01.
+
+- **Target.prefab** — static level piece, no Rigidbody2D; every object on the **`Obstacle`** layer (user layer 6), so enemies steer around it, the spawner avoids it and the tether tip reels back off it. Colliders use the **Bouncy** material. Root `Target` (scale 1): `Target` component only. Children (each sized like any other prefab: its `Visual` scale + its collider size):
+  - `Frame` at local (0, -0.25) — **non-hittable**: BoxCollider2D (size 2 x 0.5), `Visual` Square, grey (0.5, 0.5, 0.55), scale (2, 0.5). Hitting it only bounces.
+  - `Hittable` at local (0, 0.5) — **hittable**: CircleCollider2D (r 0.5), `HittableCollider`, `Visual` Circle, green (0.3, 0.9, 0.4), scale 1.
+  - More hittable colliders: add a child with a collider and a `HittableCollider` (each has its own `scoreValue`). A collider without `HittableCollider` is non-hittable.
+- **HittableCollider** — when a **projectile** (a body with `SlingDamage`) hits its collider while damaging (`SlingDamage.IsArmed` and `IsFast(impact speed)`, the same condition under which it deals damage: held, or thrown at or above the tether's `fastSpeedThreshold` until it slows below it), it calls `ScoreEvents.Gain(score, contact point)` once per contact, where score = `scoreValue` + the group's `finalTargetBonus` if its target is the group's final target. Slow or unarmed bodies (and bodies without `SlingDamage`, e.g. the player) score nothing. Targets are not consumed or changed by hits.
+- **TargetGroup.prefab** — root `TargetGroup` (scale 1, no collider) with the `TargetGroup` component and two nested Target.prefab instances: `Target_A` at local (-2, 0) and `Target_Final` at (2, 0), the final target. The number of targets is not enforced; add more Target instances as children and to `targets`.
+- The score total, UI and popups are not part of this (they listen to `ScoreEvents.ScoreGained`).
+
+#### Tunable values
+
+| Component (where) | Field | Default | Meaning |
+|---|---|---|---|
+| HittableCollider (Target.prefab `Hittable`) | `scoreValue` | 100 | Score for one damaging hit on this collider |
+| TargetGroup (TargetGroup.prefab root) | `targets` | Target_A, Target_Final | The group's targets |
+| TargetGroup | `finalTarget` | Target_Final | The target whose hits add the bonus (must be a child Target of the group) |
+| TargetGroup | `finalTargetBonus` | 200 | Extra points added to the final target's `scoreValue` (so 300 per hit by default) |
+
 ## Tests
 
 PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > PlayMode).
@@ -338,6 +366,14 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - releasing while the visual tip travels throws (joint removed, OnReleased, velocity kept);
 - an out-of-reach target, or an ungrabbable one in reach, shoots the tip as before (reels back at `maxDistance` / off the target, no grab);
 - through `TetherAutoAim.TryGetAimTarget`: an in-reach projectile behind a wall is exposed as the target and grabbed on press; the cursor fallback exposes no target and the tip flies toward the cursor.
+
+`TargetTests.cs` (instances of Target.prefab / TargetGroup.prefab and test-only projectiles (Rigidbody2D + SlingDamage, thrown by `BeginHold`/`EndHold`), built far from the origin; listens to `ScoreEvents.ScoreGained`):
+
+- the prefabs: Target has hittable and non-hittable colliders, all static, on Obstacle, Bouncy, root scale 1; TargetGroup has 2+ targets and a final target among them;
+- a fast thrown projectile on the hittable collider scores its `scoreValue` exactly once, at the contact point;
+- a fast thrown projectile on the non-hittable frame scores nothing (and bounces off);
+- a slow projectile, and a fast unarmed one, on the hittable collider score nothing;
+- in a group, a hit on the final target scores `scoreValue` + `finalTargetBonus`, a hit on the other target plain `scoreValue`.
 
 `InanimateGrabbableTests.cs` (objects built like Grabbable.prefab, far from the origin):
 
