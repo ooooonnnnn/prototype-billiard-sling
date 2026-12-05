@@ -26,6 +26,12 @@ namespace BilliardSling
         [Tooltip("Seconds between death and the enemy being removed.")]
         [SerializeField, Min(0f)] private float despawnDelay = 3f;
 
+        [Tooltip("Score for a damaging sling hit on this enemy.")]
+        [SerializeField, Min(0)] private int hitScore = 5;
+
+        [Tooltip("Extra score when that hit kills it (a killing hit scores hitScore + killScore).")]
+        [SerializeField, Min(0)] private int killScore = 10;
+
         public Health Health { get; private set; }
         public KnockOut KnockOut { get; private set; }
         public EnemyMovement Movement { get; private set; }
@@ -35,6 +41,8 @@ namespace BilliardSling
         /// <summary>True while faster than walk speed (MaxSpeed + FastSpeedTolerance): AI paused.</summary>
         public bool IsMovingFast { get; private set; }
         public float DespawnDelay => despawnDelay;
+        public int HitScore => hitScore;
+        public int KillScore => killScore;
 
         /// <summary>Base enemy: always grabbable (conscious or dead).</summary>
         public virtual bool CanBeGrabbed => true;
