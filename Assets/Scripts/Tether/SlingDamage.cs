@@ -14,6 +14,8 @@ namespace BilliardSling
     ///          = mass * impact speed * DamageFactor * DamageMultiplier * EffectMultiplier
     /// and 0 below the threshold. The slung body itself takes the same damage on that contact, if it
     /// has an <see cref="IDamageable"/> of its own (e.g. an enemy's Health; inanimate grabbables have none).
+    /// A damaging hit on a living <see cref="Enemy"/> raises one <see cref="ScoreEvents.Gain"/> of
+    /// its HitScore, plus its KillScore if that hit killed it. Self-damage never scores.
     /// </summary>
     [RequireComponent(typeof(Rigidbody2D))]
     public class SlingDamage : MonoBehaviour
@@ -105,9 +107,20 @@ namespace BilliardSling
 
             float momentum = Body.mass * collision.relativeVelocity.magnitude;
             float damage = momentum * DamageFactor * DamageMultiplier * EffectMultiplier;
+            // Score only for a hit that actually damages a living enemy (its Health is the target).
+            var enemy = collision.collider.GetComponentInParent<Enemy>();
+            bool scores = damage > 0f && enemy != null && enemy.Health != null
+                          && ReferenceEquals(target, enemy.Health) && !enemy.Health.IsDead;
+
             target.TakeDamage(damage);
             if (damage <= 0f)
                 return;
+
+            if (scores)
+            {
+                int amount = enemy.HitScore + (enemy.Health.IsDead ? enemy.KillScore : 0);
+                ScoreEvents.Gain(amount, enemy.transform.position);
+            }
 
             // The slung body takes the same damage (once per contact, like the target).
             var self = GetComponentInParent<IDamageable>();
