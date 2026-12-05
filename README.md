@@ -12,6 +12,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Quick hit** (disabled) — the `PlayerQuickHit` component is disabled on the Player prefab, so it never fires (left click now belongs to the tether); the code, the `Flash` child and the tuned values are kept. When enabled, left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
 - **Tether / sling** — hold LMB to shoot a tether; it aims itself: at the closest enemy within reach (every enemy is grabbable), else the closest projectile within reach, else the closest grabbable thing anywhere, and only with no enemies and nothing to grab at the cursor (see [Tether](#tether-on-the-player) for the full rules). If the auto-aimed target is grabbable and within the tether's reach (`maxDistance`, centre distance), it is grabbed instantly on press, even with obstacles in between; only the drawn tip still travels out to it at `tipSpeed`. Otherwise the tip flies as a real projectile: it reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (an enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is at or above the speed threshold it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
 - **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
+- **Slow motion** — RMB slows time to a fraction of normal speed at once, keeps it slow for a while, fades back to normal speed, then the ability cools down. "slow-mo available" is shown in the top right while it can be used (see [Slow motion](#slow-motion-slowmotion-in-level01)).
 
 ## Controls
 
@@ -20,7 +21,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 | Mouse position | Player moves toward the point under the cursor |
 | Hold LMB | Shoot the tether at the auto-aimed target (no enemies and nothing to grab = toward the cursor); while attached, swing the target by moving |
 | Release LMB | Reel the tether back, or throw the attached target |
-| Right mouse button | Nothing |
+| Right mouse button | Slow motion (when "slow-mo available" is shown) |
 
 ## Project layout
 
@@ -42,6 +43,8 @@ Assets/
     Enemy/EnemySpawner.cs     spawns N enemies at random free points on level start
     Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy") and mask helpers
     Tether/                   Tether, TetherAutoAim, TetherMouseInput, SlingDamage, throw-effect strategy
+    SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
+    SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
   Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
   Prefabs/ObstacleBox.prefab     gray square (Visual), BoxCollider2D, Obstacle layer (walls + box obstacles)
   Prefabs/ObstacleCircle.prefab  gray circle (Visual), CircleCollider2D, Obstacle layer
@@ -52,6 +55,7 @@ Assets/
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
   Tests/PlayMode/             PlayMode tests, assembly "BilliardSling.Tests.PlayMode"
   Settings/                   URP / renderer / input action assets from the template
+  Settings/SlowMotionSettings.asset  slow-motion tunables used by Level01
 ```
 
 ### Scene: Level01
@@ -61,6 +65,7 @@ Assets/
 - **Player** — prefab instance at the origin.
 - **EnemySpawner** — spawns the enemies on start (see Enemy below).
 - **Level** — parent of all walls and obstacles (see below).
+- **SlowMotion** — the `SlowMotion` component and, as child, the `SlowMotionCanvas` with the "slow-mo available" text (see [Slow motion](#slow-motion-slowmotion-in-level01)).
 - **Grabbables** — parent of the four inanimate grabbables (see [Inanimate grabbables](#inanimate-grabbables-grabbableprefab)). Not under `Level`: `LevelBoundsTests` requires every collider under `Level` to be a static Obstacle.
 
 ### Level geometry (Level01)
@@ -119,7 +124,7 @@ Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1
 
 ### Input
 
-- `MouseInput` reads `Mouse.current` directly (no action asset) and converts the cursor to a world point on z = 0 through the camera. Mouse buttons for later features should be read from `Mouse.current` the same way.
+- `MouseInput` reads `Mouse.current` directly (no action asset) and converts the cursor to a world point on z = 0 through the camera. Mouse buttons are read from `Mouse.current` the same way (LMB: `TetherMouseInput`, RMB: `SlowMotion`).
 - Player Settings > Active Input Handling: Input System Package (New) (template default).
 
 ### Player (Player.prefab)
@@ -281,6 +286,24 @@ Scripts in `Assets/Scripts/Tether/`:
 
 Threshold and conversion factor are the tether's (`fastSpeedThreshold`, `damageFactor`); the tether sets them on the `SlingDamage` on every grab. `damageMultiplier` is the per-object part and lives on the prefab.
 
+### Slow motion (SlowMotion, in Level01)
+
+- RMB press while available: `Time.timeScale` is set to `slowTimeScale` immediately and stays there for `slowDuration`, then fades linearly back to 1 over `fadeBackDuration`. Once it is exactly 1 again the `cooldown` starts; after it the ability is available again. RMB presses while slowed, fading back or cooling down are ignored.
+- All these timers run on real (unscaled) time, so the slow motion doesn't stretch its own durations.
+- `Time.fixedDeltaTime` is scaled with the time scale (`fixed timestep found on Awake * timeScale`, i.e. 0.02 * scale with the project's Fixed Timestep) so physics keeps stepping smoothly in slow motion; it is restored exactly when time is back to normal, and when the component is disabled or destroyed mid-sequence (disabling also makes the ability available again, no cooldown).
+- `TryActivate()` starts it from code (the RMB press calls it); it returns false when not available. `State` (Available / Slow / FadingBack / Cooldown) and `IsAvailable` expose the state.
+- UI: "slow-mo available" in the top right, shown only while the ability is available (hidden while active and during cooldown). `SlowMotion.availableIndicator` points at the text object, which is set active/inactive.
+- Level01 hierarchy: root `SlowMotion` (SlowMotion, `settings` = `Assets/Settings/SlowMotionSettings.asset`) > `SlowMotionCanvas` (Canvas, Screen Space Overlay; CanvasScaler, scale with screen size, reference 1920 x 1080, match 0.5) > `SlowMoAvailableText` (legacy uGUI `Text`, built-in LegacyRuntime font, size 36, white, upper-right aligned, anchored to the top-right corner at (-24, -16), 400 x 60, no raycast target). No TextMeshPro, no EventSystem (nothing to click).
+
+#### Tunable values (SlowMotionSettings.asset; Assets > Create > Billiard Sling > Slow Motion Settings)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `slowTimeScale` | 0.25 | Time scale while slowed (0.25 = quarter speed) |
+| `slowDuration` | 2 s | Real seconds at `slowTimeScale` before the fade starts |
+| `fadeBackDuration` | 1 s | Real seconds to fade linearly from `slowTimeScale` back to 1 |
+| `cooldown` | 5 s | Real seconds after time is back to normal before it can be used again |
+
 ## Tests
 
 PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > PlayMode).
@@ -354,3 +377,9 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - rule 5: nothing at all aims at the (injected) cursor point and the tether fires toward it;
 - pressing at the chosen point grabs that grabbable;
 - the static rules on plain lists, incl. a target exactly at `maxDistance` counting as in range.
+
+`SlowMotionTests.cs` (a `SlowMotion` built in code with its own `SlowMotionSettings` instance: factor 0.25, 1 s slow, 1 s fade, 1 s cooldown; `Time.timeScale` / `fixedDeltaTime` restored in TearDown):
+
+- activation sets the time scale to the factor and scales `fixedDeltaTime` immediately; the scale holds for the slow duration, is halfway between factor and 1 mid-fade (rising, `fixedDeltaTime` following it) and exactly 1 (with the original `fixedDeltaTime`) at the end of the fade, then the cooldown runs and the ability is available again; the indicator is shown only while available;
+- `TryActivate` is refused while slowed, while fading back and during the cooldown (time scale untouched), and works again after the cooldown;
+- disabling or destroying the component mid-slow restores the time scale and `fixedDeltaTime`.
