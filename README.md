@@ -11,6 +11,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Base enemy** — red circles spawned at random free spots that chase the player, steering around obstacles and each other. They have health (bar above them) and are always grabbable by the tether. While moving faster than their walk speed (thrown, slung or knocked flying) their AI pauses, so they coast freely, and it resumes once they slow to walk speed. Death knocks them out for good (dark blue, inert) and they are removed some time after. The non-lethal knock-out ("stun") from a single big hit is disabled (code kept, see [Behaviour](#behaviour)).
 - **Quick hit** (disabled) — the `PlayerQuickHit` component is disabled on the Player prefab, so it never fires (left click now belongs to the tether); the code, the `Flash` child and the tuned values are kept. When enabled, left click hits everything on the Enemy layer in a circle around the player: each enemy is damaged once and knocked back a little, away from the player. A white circle flashes over the hit area. Short cooldown.
 - **Tether / sling** — hold LMB to shoot a tether; it aims itself: at the closest enemy within reach (every enemy is grabbable), else the closest projectile within reach, else the closest grabbable thing anywhere, and only with no enemies and nothing to grab at the cursor (see [Tether](#tether-on-the-player) for the full rules). If the auto-aimed target is grabbable and within the tether's reach (`maxDistance`, centre distance), it is grabbed instantly on press, even with obstacles in between; only the drawn tip still travels out to it at `tipSpeed`. Otherwise the tip flies as a real projectile: it reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (an enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is at or above the speed threshold it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
+- **Score** — starts at 0, shown as a number at the top centre of the screen. A damaging sling hit (any slung or thrown body: enemy or inanimate grabbable) on a living enemy scores 5; a hit that kills it scores 15 (5 + 10, one gain). A number pops up where it happened, coloured by the amount, rises and fades out. See [Score](#score).
 - **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
 
 ## Controls
@@ -21,6 +22,8 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 | Hold LMB | Shoot the tether at the auto-aimed target (no enemies and nothing to grab = toward the cursor); while attached, swing the target by moving |
 | Release LMB | Reel the tether back, or throw the attached target |
 | Right mouse button | Nothing |
+
+HUD: the score at the top centre of the screen.
 
 ## Project layout
 
@@ -42,11 +45,15 @@ Assets/
     Enemy/EnemySpawner.cs     spawns N enemies at random free points on level start
     Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy") and mask helpers
     Tether/                   Tether, TetherAutoAim, TetherMouseInput, SlingDamage, throw-effect strategy
+    Score/ScoreEvents.cs      shared score contract: ScoreEvents.Gain(amount, worldPosition) / ScoreGained event
+    Score/ScoreKeeper.cs      score total, top-centre text, spawns a popup per gain
+    Score/ScorePopup.cs       score popup: colour by amount (gradient), rise, fade, self-destroy
   Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
   Prefabs/ObstacleBox.prefab     gray square (Visual), BoxCollider2D, Obstacle layer (walls + box obstacles)
   Prefabs/ObstacleCircle.prefab  gray circle (Visual), CircleCollider2D, Obstacle layer
   Prefabs/Enemy.prefab           physics + logic on the root, sprite on child "Visual", HealthBar child
   Prefabs/Grabbable.prefab       ochre square (Visual), BoxCollider2D, dynamic body, Grabbable layer
+  Prefabs/ScorePopup.prefab      world-space canvas with a legacy Text child, ScorePopup
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
@@ -61,6 +68,7 @@ Assets/
 - **Player** — prefab instance at the origin.
 - **EnemySpawner** — spawns the enemies on start (see Enemy below).
 - **Level** — parent of all walls and obstacles (see below).
+- **ScoreHUD** — the score display and `ScoreKeeper` (see [Score](#score)).
 - **Grabbables** — parent of the four inanimate grabbables (see [Inanimate grabbables](#inanimate-grabbables-grabbableprefab)). Not under `Level`: `LevelBoundsTests` requires every collider under `Level` to be a static Obstacle.
 
 ### Level geometry (Level01)
@@ -172,6 +180,8 @@ In Level01 the spawner's rectangle is 51 x 28 (centers within ±25.5 x ±14), in
 | KnockOut | `knockOutDuration` | 2 | Seconds a stun lasts (stun disabled in code, value kept) |
 | KnockOut | `knockedOutColor` | dark blue (0.08, 0.1, 0.35) | Tint while knocked out (dead) |
 | Enemy | `despawnDelay` | 3 | Seconds from death to removal |
+| Enemy | `hitScore` | 5 | Score for a damaging sling hit on this enemy |
+| Enemy | `killScore` | 10 | Extra score when that hit kills it (killing hit = hitScore + killScore = 15) |
 | EnemyMovement | `maxSpeed` | 1 (script default 3) | Top steering speed (walk speed), units/s; above it + 0.25 the AI pauses |
 | EnemyMovement | `acceleration` | 20 | Max velocity change, units/s² |
 | EnemyMovement | `lookAhead` | 1.5 | How far ahead a direction must be clear |
@@ -238,6 +248,7 @@ Scripts in `Assets/Scripts/Tether/`:
 - `TetherMouseInput` — on LMB down calls `Press(aim point, target)` with `TetherAutoAim`'s point and target (no press only when it has no point); `Release()` on LMB up (`Mouse.current.leftButton`); RMB does nothing. Requires `TetherAutoAim`. Tests leave it off.
 - `SlingDamage` — on the grabbed body's Rigidbody2D GameObject; the tether adds it on the first grab if it is missing and sets its threshold and damage factor on every grab. The body is *armed* while held, and after a throw at or above the threshold, until the first physics step its speed is below the threshold (that also ends the throw effect: `EffectMultiplier` back to 1). A throw below the threshold is not armed. While armed and at or above the threshold (speed going into the physics step; damaging when speed >= threshold), `OnCollisionEnter2D` with any collider that has an `IDamageable` (in its parents) deals, once per contact (only on contact start):
   `damage = momentum * ConversionFactor * Factor * EffectMultiplier`, with momentum = `mass * |relative velocity|`; ConversionFactor = the tether's `damageFactor` (pushed to `SlingDamage.DamageFactor` on every grab), Factor = the per-object serialized `damageMultiplier` (default 1; 0 = deals no damage), EffectMultiplier = runtime throw-effect multiplier (1 normally). Below the threshold the damage is 0.
+  - **Score**: when that hit deals damage > 0 to a living `Enemy` (the target is that enemy's `Health`), it calls `ScoreEvents.Gain(enemy.hitScore (+ enemy.killScore if the hit killed it), enemy position)`: one gain per hit (5, or 15 for a kill with the prefab values). Hits on a dead enemy, hits below the threshold or while unarmed, and the slung body's own self-damage (below) never score.
   - **Self-damage**: whenever that hit deals damage > 0, the slung body itself takes the same amount, once per contact, through its own `IDamageable` (in its parents), if it has one: a slung enemy loses that much `Health` (and can die from it: dead = inert, despawn; the tether lets go once it despawns); an inanimate grabbable has none and is unaffected. No tunables of its own.
 - Throw effect (strategy pattern): `IThrowEffect.Apply(Rigidbody2D body, SlingDamage sling)` and `IThrowEffectSource { IThrowEffect ThrowEffect }`. Each enemy subtype gets a source component; the base enemy uses `BaseEnemyThrowEffectSource` -> `DoubleSpeedAndDamageThrowEffect` (velocity x2, `EffectMultiplier` x2, back to 1 when the body slows below the threshold). No source on the target = no effect.
 
@@ -281,6 +292,29 @@ Scripts in `Assets/Scripts/Tether/`:
 
 Threshold and conversion factor are the tether's (`fastSpeedThreshold`, `damageFactor`); the tether sets them on the `SlingDamage` on every grab. `damageMultiplier` is the per-object part and lives on the prefab.
 
+## Score
+
+Scripts in `Assets/Scripts/Score/`:
+
+- `ScoreEvents` — shared static contract: every score source calls `ScoreEvents.Gain(int amount, Vector2 worldPosition)`; amounts <= 0 are ignored, others raise `ScoreGained(amount, worldPosition)`. Current sources: `SlingDamage` hits on enemies (see [Tether](#tether-on-the-player)).
+- `ScoreKeeper` — subscribes while enabled; `Score` starts at 0, adds each gain, shows the total in its `scoreText` and instantiates `popupPrefab` at the gain's world position (then `Show(amount)`).
+- `ScorePopup` — sets its `text` to the amount, coloured `colorByScore.Evaluate(Min(1, amount / bestScoreForColor))`. It rises linearly from where it was created by `riseDistance` world units over its whole life (`unfadedDuration + fadeTime`), stays fully opaque for `unfadedDuration` seconds, then its alpha goes linearly to 0 over `fadeTime` and it destroys itself. Scaled game time (`Time.deltaTime`).
+
+Level01: root object `ScoreHUD` — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080), `ScoreKeeper` (`scoreText` = child, `popupPrefab` = ScorePopup.prefab). Child `ScoreText`: legacy `Text` (built-in LegacyRuntime font, size 56, white, upper centre), anchored top centre, 20 px below the top edge, shows `0` at start. No EventSystem / raycaster (nothing to click).
+
+`ScorePopup.prefab`: root `ScorePopup` (RectTransform 300 x 100, scale 0.01 = 3 x 1 world units) with a World Space Canvas (sorting order 10, drawn over the sprites) and `ScorePopup`; child `Text` (legacy Text, LegacyRuntime font, size 64, centred, stretched over the root).
+
+#### Tunable values
+
+| Where | Field | Default | Meaning |
+|---|---|---|---|
+| ScorePopup.prefab | `colorByScore` | white -> red (1, 0.3, 0.2) | Colour by amount, evaluated at Min(1, amount / bestScoreForColor) |
+| ScorePopup.prefab | `bestScoreForColor` | 15 | Amount that gets the gradient's end colour (and anything above) |
+| ScorePopup.prefab | `riseDistance` | 1.5 | World units it rises from where it was created |
+| ScorePopup.prefab | `unfadedDuration` | 0.6 | Seconds from creation until it starts fading |
+| ScorePopup.prefab | `fadeTime` | 0.4 | Seconds the fade takes; destroyed at the end |
+| Enemy.prefab | `hitScore` / `killScore` | 5 / 10 | Score for a damaging hit / extra for a killing hit |
+
 ## Tests
 
 PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > PlayMode).
@@ -323,6 +357,13 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - grabs a grabbable at 1.5 units with `ropeLength` 3, at 4 with `ropeLength` 3 and at 4 with `ropeLength` 7 (`maxDistance` 5; OnGrabbed, joint length = `ropeLength` every time, max-distance-only): grabbed inside the rope length the rope is slack (the body stays put), grabbed beyond it the body is pulled in to `ropeLength` without a violent snap; when flung outward the body goes out to `ropeLength` but never past it; release removes the joint and calls OnReleased;
 - a fast held body hitting an IDamageable deals one hit of factor * mass * speed (checked for two masses and two speeds); one below the threshold deals none;
 - a release at or above the threshold doubles velocity and damage (one hit of 2 * mass * doubled speed), and the effect ends once the body is stopped; a release below the threshold keeps the velocity, no effect, no damage.
+
+`ScoreTests.cs` (test-only objects built far from the origin; enemies built in code with the script defaults hitScore 5, killScore 10, max health 100):
+
+- `ScoreKeeper` starts at 0 (text "0"), adds gains (5 + 15 = 20, text "20") and ignores a gain of 0; it spawns one popup per gain at the gain's position showing the amount;
+- popup colour = gradient at amount / bestScoreForColor, clamped at 1 above it;
+- a popup rises by `riseDistance` linearly over its life, stays opaque until `unfadedDuration`, fades linearly over `fadeTime`, then is destroyed;
+- a damaging sling hit on an enemy scores one gain of 5; a killing hit one gain of 15; a hit below the threshold 0; a slung enemy killing itself on a wall (self-damage) 0; a slung enemy hitting another enemy scores only the struck one (one gain of 5, at its position).
 
 `TetheredCollisionImmunityTests.cs` (test-only `TestGrabbable`s and `TestDamageable`; objects built far from the origin):
 
