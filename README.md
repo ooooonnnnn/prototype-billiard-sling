@@ -14,6 +14,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Score** — starts at 0, shown as a number at the top centre of the screen. A damaging sling hit (any slung or thrown body: enemy or inanimate grabbable) on a living enemy scores 5; a hit that kills it scores 15 (5 + 10, one gain). A number pops up where it happened, coloured by the amount, rises and fades out. See [Score](#score).
 - **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
 - **Targets** (prefabs only, none placed in Level01 yet) — static level pieces with a green hittable circle and a grey non-hittable frame. Hitting the hittable part with a damaging projectile (any slung/thrown body, while it would deal damage) scores its value; the frame only bounces. A **target group** holds several targets, one of them the final target, which scores extra points. Score is raised through `ScoreEvents`.
+- **Slow motion** — RMB slows time to a fraction of normal speed at once, keeps it slow for a while, fades back to normal speed, then the ability cools down. "slow-mo available" is shown in the top right while it can be used (see [Slow motion](#slow-motion-slowmotion-in-level01)).
 
 ## Controls
 
@@ -22,7 +23,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 | Mouse position | Player moves toward the point under the cursor |
 | Hold LMB | Shoot the tether at the auto-aimed target (no enemies and nothing to grab = toward the cursor); while attached, swing the target by moving |
 | Release LMB | Reel the tether back, or throw the attached target |
-| Right mouse button | Nothing |
+| Right mouse button | Slow motion (when "slow-mo available" is shown) |
 
 HUD: the score at the top centre of the screen.
 
@@ -50,6 +51,8 @@ Assets/
     Score/ScoreKeeper.cs      score total, top-centre text, spawns a popup per gain
     Score/ScorePopup.cs       score popup: colour by amount (gradient), rise, fade, self-destroy
     Targets/                  Target, HittableCollider, TargetGroup
+    SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
+    SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
   Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
   Prefabs/ObstacleBox.prefab     gray square (Visual), BoxCollider2D, Obstacle layer (walls + box obstacles)
   Prefabs/ObstacleCircle.prefab  gray circle (Visual), CircleCollider2D, Obstacle layer
@@ -63,6 +66,7 @@ Assets/
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
   Tests/PlayMode/             PlayMode tests, assembly "BilliardSling.Tests.PlayMode"
   Settings/                   URP / renderer / input action assets from the template
+  Settings/SlowMotionSettings.asset  slow-motion tunables used by Level01
 ```
 
 ### Scene: Level01
@@ -73,6 +77,7 @@ Assets/
 - **EnemySpawner** — spawns the enemies on start (see Enemy below).
 - **Level** — parent of all walls and obstacles (see below).
 - **ScoreHUD** — the score display and `ScoreKeeper` (see [Score](#score)).
+- **SlowMotion** — the `SlowMotion` component and, as child, the `SlowMotionCanvas` with the "slow-mo available" text (see [Slow motion](#slow-motion-slowmotion-in-level01)).
 - **Grabbables** — parent of the four inanimate grabbables (see [Inanimate grabbables](#inanimate-grabbables-grabbableprefab)). Not under `Level`: `LevelBoundsTests` requires every collider under `Level` to be a static Obstacle.
 
 ### Level geometry (Level01)
@@ -133,7 +138,7 @@ Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1
 
 ### Input
 
-- `MouseInput` reads `Mouse.current` directly (no action asset) and converts the cursor to a world point on z = 0 through the camera. Mouse buttons for later features should be read from `Mouse.current` the same way.
+- `MouseInput` reads `Mouse.current` directly (no action asset) and converts the cursor to a world point on z = 0 through the camera. Mouse buttons are read from `Mouse.current` the same way (LMB: `TetherMouseInput`, RMB: `SlowMotion`).
 - Player Settings > Active Input Handling: Input System Package (New) (template default).
 
 ### Player (Player.prefab)
@@ -342,6 +347,24 @@ Prefabs only: no targets or groups are placed in Level01.
 | TargetGroup | `finalTarget` | Target_Final | The target whose hits add the bonus (must be a child Target of the group) |
 | TargetGroup | `finalTargetBonus` | 200 | Extra points added to the final target's `scoreValue` (so 300 per hit by default) |
 
+### Slow motion (SlowMotion, in Level01)
+
+- RMB press while available: `Time.timeScale` is set to `slowTimeScale` immediately and stays there for `slowDuration`, then fades linearly back to 1 over `fadeBackDuration`. Once it is exactly 1 again the `cooldown` starts; after it the ability is available again. RMB presses while slowed, fading back or cooling down are ignored.
+- All these timers run on real (unscaled) time, so the slow motion doesn't stretch its own durations.
+- `Time.fixedDeltaTime` is scaled with the time scale (`fixed timestep found on Awake * timeScale`, i.e. 0.02 * scale with the project's Fixed Timestep) so physics keeps stepping smoothly in slow motion; it is restored exactly when time is back to normal, and when the component is disabled or destroyed mid-sequence (disabling also makes the ability available again, no cooldown).
+- `TryActivate()` starts it from code (the RMB press calls it); it returns false when not available. `State` (Available / Slow / FadingBack / Cooldown) and `IsAvailable` expose the state.
+- UI: "slow-mo available" in the top right, shown only while the ability is available (hidden while active and during cooldown). `SlowMotion.availableIndicator` points at the text object, which is set active/inactive.
+- Level01 hierarchy: root `SlowMotion` (SlowMotion, `settings` = `Assets/Settings/SlowMotionSettings.asset`) > `SlowMotionCanvas` (Canvas, Screen Space Overlay; CanvasScaler, scale with screen size, reference 1920 x 1080, match 0.5) > `SlowMoAvailableText` (legacy uGUI `Text`, built-in LegacyRuntime font, size 36, white, upper-right aligned, anchored to the top-right corner at (-24, -16), 400 x 60, no raycast target). No TextMeshPro, no EventSystem (nothing to click).
+
+#### Tunable values (SlowMotionSettings.asset; Assets > Create > Billiard Sling > Slow Motion Settings)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `slowTimeScale` | 0.25 | Time scale while slowed (0.25 = quarter speed) |
+| `slowDuration` | 2 s | Real seconds at `slowTimeScale` before the fade starts |
+| `fadeBackDuration` | 1 s | Real seconds to fade linearly from `slowTimeScale` back to 1 |
+| `cooldown` | 5 s | Real seconds after time is back to normal before it can be used again |
+
 ## Tests
 
 PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > PlayMode).
@@ -430,3 +453,9 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - rule 5: nothing at all aims at the (injected) cursor point and the tether fires toward it;
 - pressing at the chosen point grabs that grabbable;
 - the static rules on plain lists, incl. a target exactly at `maxDistance` counting as in range.
+
+`SlowMotionTests.cs` (a `SlowMotion` built in code with its own `SlowMotionSettings` instance: factor 0.25, 1 s slow, 1 s fade, 1 s cooldown; `Time.timeScale` / `fixedDeltaTime` restored in TearDown):
+
+- activation sets the time scale to the factor and scales `fixedDeltaTime` immediately; the scale holds for the slow duration, is halfway between factor and 1 mid-fade (rising, `fixedDeltaTime` following it) and exactly 1 (with the original `fixedDeltaTime`) at the end of the fade, then the cooldown runs and the ability is available again; the indicator is shown only while available;
+- `TryActivate` is refused while slowed, while fading back and during the cooldown (time scale untouched), and works again after the cooldown;
+- disabling or destroying the component mid-slow restores the time scale and `fixedDeltaTime`.
