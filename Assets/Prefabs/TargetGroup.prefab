@@ -1,0 +1,199 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &328078032315213490
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2606133181901789930}
+  - component: {fileID: 6372894239522850881}
+  m_Layer: 6
+  m_Name: TargetGroup
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2606133181901789930
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 328078032315213490}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 5656072429828235640}
+  - {fileID: 2228348756066905790}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &6372894239522850881
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 328078032315213490}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5452da78a4326084fb4a77501f282d76, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: BilliardSling::BilliardSling.TargetGroup
+  targets:
+  - {fileID: 7158355790435414211}
+  - {fileID: 3730491364220387077}
+  finalTarget: {fileID: 3730491364220387077}
+  finalTargetBonus: 200
+--- !u!1001 &1459517961948907701
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 2606133181901789930}
+    m_Modifications:
+    - target: {fileID: 198996200510629932, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_Name
+      value: Target_A
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+--- !u!4 &5656072429828235640 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+  m_PrefabInstance: {fileID: 1459517961948907701}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &7158355790435414211 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 8581232441480919158, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+  m_PrefabInstance: {fileID: 1459517961948907701}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 968ccd9e9ef820f4c940014f8a3ff908, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: BilliardSling::BilliardSling.Target
+--- !u!1001 &4959579545343854451
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 2606133181901789930}
+    m_Modifications:
+    - target: {fileID: 198996200510629932, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_Name
+      value: Target_Final
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+--- !u!4 &2228348756066905790 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 6503013362518895053, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+  m_PrefabInstance: {fileID: 4959579545343854451}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &3730491364220387077 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 8581232441480919158, guid: b54b962e2cf1b6b4896d921a07bf983b, type: 3}
+  m_PrefabInstance: {fileID: 4959579545343854451}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 968ccd9e9ef820f4c940014f8a3ff908, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: BilliardSling::BilliardSling.Target
