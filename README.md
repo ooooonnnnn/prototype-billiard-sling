@@ -13,7 +13,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Tether / sling** — hold LMB to shoot a tether; it aims itself: at the closest enemy within reach (every enemy is grabbable), else the closest projectile within reach, else the closest grabbable thing anywhere, and only with no enemies and nothing to grab at the cursor (see [Tether](#tether-on-the-player) for the full rules). If the auto-aimed target is grabbable and within the tether's reach (`maxDistance`, centre distance), it is grabbed instantly on press, even with obstacles in between; only the drawn tip still travels out to it at `tipSpeed`. Otherwise the tip flies as a real projectile: it reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (an enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is at or above the speed threshold it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
 - **Score** — starts at 0, shown as a number at the top centre of the screen. A damaging sling hit (any slung or thrown body: enemy or inanimate grabbable) on a living enemy scores 5; a hit that kills it scores 15 (5 + 10, one gain). A number pops up where it happened, coloured by the amount, rises and fades out. See [Score](#score).
 - **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
-- **Targets** (prefabs only, none placed in Level01 yet) — static level pieces with a green hittable circle and a grey non-hittable frame. Hitting the hittable part with a damaging projectile (any slung/thrown body, while it would deal damage) scores its value; the frame only bounces. A **target group** holds several targets, one of them the final target, which scores extra points. Score is raised through `ScoreEvents`.
+- **Targets** (prefabs only, none placed in Level01 yet) — static level pieces with a green hittable zone and a grey non-hittable frame. Hitting a hittable zone with a damaging projectile (any slung/thrown body, while it would deal damage) scores that zone's value (set per zone on the target's root); the frame only bounces. A **target group** holds several targets, one of them the final target, which scores extra points. Score is raised through `ScoreEvents`.
 - **Slow motion** — RMB slows time to a fraction of normal speed at once, keeps it slow for a while, fades back to normal speed, then the ability cools down. "slow-mo available" is shown in the top right while it can be used (see [Slow motion](#slow-motion-slowmotion-in-level01)).
 
 ## Controls
@@ -50,7 +50,7 @@ Assets/
     Score/ScoreEvents.cs      shared score contract: ScoreEvents.Gain(amount, worldPosition) / ScoreGained event
     Score/ScoreKeeper.cs      score total, top-centre text, spawns a popup per gain
     Score/ScorePopup.cs       score popup: colour by amount (gradient), rise, fade, self-destroy
-    Targets/                  Target, HittableCollider, TargetGroup
+    Targets/                  Target, TargetGroup
     SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
     SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
   Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
@@ -59,7 +59,7 @@ Assets/
   Prefabs/Enemy.prefab           physics + logic on the root, sprite on child "Visual", HealthBar child
   Prefabs/Grabbable.prefab       ochre square (Visual), BoxCollider2D, dynamic body, Grabbable layer
   Prefabs/ScorePopup.prefab      world-space canvas with a legacy Text child, ScorePopup
-  Prefabs/Target.prefab          static target: grey Frame box (non-hittable) + green Hittable circle, Obstacle layer
+  Prefabs/Target.prefab          static target: root static Rigidbody2D + zone scores; grey Frame (non-hittable) + green Hittable zone, Obstacle layer
   Prefabs/TargetGroup.prefab     two Target instances, one of them the final target (bonus)
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
@@ -108,7 +108,7 @@ Every prefab separates physics/logic from visuals:
 | Player | Rigidbody2D, CircleCollider2D (r 0.5), PlayerMovement, PlayerQuickHit (disabled), LineRenderer, Tether, TetherAutoAim, TetherMouseInput | Circle, light blue, scale 1 | `Flash` |
 | Enemy | Rigidbody2D, CircleCollider2D (r 0.5), Health, KnockOut, EnemyMovement, Enemy, BaseEnemyThrowEffectSource, SlingDamage | Circle, red, scale 1 | `HealthBar` |
 | Grabbable | Rigidbody2D, BoxCollider2D (size 1 x 1), InanimateGrabbable, SlingDamage | Square, ochre, scale 1 | |
-| Target | Target (no collider) | (none on the root) | `Frame` and `Hittable`, each with its own collider and `Visual` (see [Targets](#targets-targetprefab-targetgroupprefab)) |
+| Target | Rigidbody2D (Static), Target (no collider) | (none on the root) | `Frame` and `Hittable`, each with its own collider and `Visual` (see [Targets](#targets-targetprefab-targetgroupprefab)) |
 | TargetGroup | TargetGroup (no collider) | (none) | Target instances `Target_A`, `Target_Final` |
 | ObstacleBox | BoxCollider2D (size 1 x 1) | Square, grey, scale 1 | |
 | ObstacleCircle | CircleCollider2D (r 0.5) | Circle, grey, scale 1 | |
@@ -330,11 +330,11 @@ Level01: root object `ScoreHUD` — Canvas (Screen Space Overlay), CanvasScaler 
 
 Prefabs only: no targets or groups are placed in Level01.
 
-- **Target.prefab** — static level piece, no Rigidbody2D; every object on the **`Obstacle`** layer (user layer 6), so enemies steer around it, the spawner avoids it and the tether tip reels back off it. Colliders use the **Bouncy** material. Root `Target` (scale 1): `Target` component only. Children (each sized like any other prefab: its `Visual` scale + its collider size):
-  - `Frame` at local (0, -0.25) — **non-hittable**: BoxCollider2D (size 2 x 0.5), `Visual` Square, grey (0.5, 0.5, 0.55), scale (2, 0.5). Hitting it only bounces.
-  - `Hittable` at local (0, 0.5) — **hittable**: CircleCollider2D (r 0.5), `HittableCollider`, `Visual` Circle, green (0.3, 0.9, 0.4), scale 1.
-  - More hittable colliders: add a child with a collider and a `HittableCollider` (each has its own `scoreValue`). A collider without `HittableCollider` is non-hittable.
-- **HittableCollider** — when a **projectile** (a body with `SlingDamage`) hits its collider while damaging (`SlingDamage.IsArmed` and `IsFast(impact speed)`, the same condition under which it deals damage: held, or thrown at or above the tether's `fastSpeedThreshold` until it slows below it), it calls `ScoreEvents.Gain(score, contact point)` once per contact, where score = `scoreValue` + the group's `finalTargetBonus` if its target is the group's final target. Slow or unarmed bodies (and bodies without `SlingDamage`, e.g. the player) score nothing. Targets are not consumed or changed by hits.
+- **Target.prefab** — static level piece; every object on the **`Obstacle`** layer (user layer 6), so enemies steer around it, the spawner avoids it and the tether tip reels back off it. Colliders use the **Bouncy** material. Root `Target` (scale 1): a **Static** Rigidbody2D (so all child colliders belong to it and their collision callbacks reach the root) and the `Target` component, which holds the scores. Children (each with its own collider and `Visual`, a Square sprite):
+  - `Frame` at local (0, -0.25) — **non-hittable** (not in the zone list): BoxCollider2D (size 2 x 0.5); `Visual` grey (0.5, 0.5, 0.55) at local (0, 0.375), scale (1, 0.25). Hitting it only bounces.
+  - `Hittable` at local (0, 0.5) — **hittable zone** (score 100): BoxCollider2D (size 1 x 1); `Visual` green (0.3, 0.9, 0.4) at local (0, -0.125), scale (1, 0.25).
+  - More hittable zones: add a child with a collider and add it to the root's `hittableZones` with its score. A collider of the target not in the list is non-hittable.
+- **Target** (component, root) — `hittableZones`: a list of (zone `Collider2D`, `score`) entries, drawn in the Inspector as one row per zone (collider field | score); Unity can't serialize a Dictionary, so at runtime the list is built into a `Dictionary<Collider2D, int>` (`ZoneScores`; `TryGetZoneScore(collider, out score)`, `SetZoneScore(collider, score)` for building in code). The root receives `OnCollisionEnter2D` for all its colliders and looks up the hit one (`collision.otherCollider`) in the dictionary: when a **projectile** (a body with `SlingDamage`) hits a zone while damaging (`SlingDamage.IsArmed` and `IsFast(impact speed)`, the same condition under which it deals damage: held, or thrown at or above the tether's `fastSpeedThreshold` until it slows below it), it calls `ScoreEvents.Gain(score, contact point)` once per contact, where score = the zone's score + the group's `finalTargetBonus` if this target is the group's final target. Colliders not in the dictionary, slow or unarmed bodies (and bodies without `SlingDamage`, e.g. the player) score nothing. Targets are not consumed or changed by hits.
 - **TargetGroup.prefab** — root `TargetGroup` (scale 1, no collider) with the `TargetGroup` component and two nested Target.prefab instances: `Target_A` at local (-2, 0) and `Target_Final` at (2, 0), the final target. The number of targets is not enforced; add more Target instances as children and to `targets`.
 - The score total, UI and popups are not part of this (they listen to `ScoreEvents.ScoreGained`).
 
@@ -342,10 +342,10 @@ Prefabs only: no targets or groups are placed in Level01.
 
 | Component (where) | Field | Default | Meaning |
 |---|---|---|---|
-| HittableCollider (Target.prefab `Hittable`) | `scoreValue` | 100 | Score for one damaging hit on this collider |
+| Target (Target.prefab root) | `hittableZones` | `Hittable` -> 100 | Hittable zones (colliders of the target) and the score for one damaging hit on each; other colliders are non-hittable |
 | TargetGroup (TargetGroup.prefab root) | `targets` | Target_A, Target_Final | The group's targets |
 | TargetGroup | `finalTarget` | Target_Final | The target whose hits add the bonus (must be a child Target of the group) |
-| TargetGroup | `finalTargetBonus` | 200 | Extra points added to the final target's `scoreValue` (so 300 per hit by default) |
+| TargetGroup | `finalTargetBonus` | 200 | Extra points added to the zone's score on hits on the final target (so 300 per `Hittable` hit by default) |
 
 ### Slow motion (SlowMotion, in Level01)
 
@@ -432,11 +432,11 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 
 `TargetTests.cs` (instances of Target.prefab / TargetGroup.prefab and test-only projectiles (Rigidbody2D + SlingDamage, thrown by `BeginHold`/`EndHold`), built far from the origin; listens to `ScoreEvents.ScoreGained`):
 
-- the prefabs: Target has hittable and non-hittable colliders, all static, on Obstacle, Bouncy, root scale 1; TargetGroup has 2+ targets and a final target among them;
-- a fast thrown projectile on the hittable collider scores its `scoreValue` exactly once, at the contact point;
-- a fast thrown projectile on the non-hittable frame scores nothing (and bounces off);
-- a slow projectile, and a fast unarmed one, on the hittable collider score nothing;
-- in a group, a hit on the final target scores `scoreValue` + `finalTargetBonus`, a hit on the other target plain `scoreValue`.
+- the prefabs: Target root has a static Rigidbody2D that all its colliders belong to, all on Obstacle, Bouncy, root scale 1; every zone in the root's dictionary is one of its colliders and at least one collider is not in it; TargetGroup has 2+ targets and a final target among them;
+- each zone scores its own value exactly once, at the contact point: the prefab's `Hittable` and a second test-only zone (score 7) added to the same target with `SetZoneScore` (so the root receives both zones' hits and tells them apart);
+- a fast thrown projectile on a collider not in the dictionary (the frame) scores nothing (and bounces off);
+- a slow projectile, and a fast unarmed one, on a zone score nothing;
+- in a group, a hit on the final target's zone scores its score + `finalTargetBonus`, a hit on the other target's zone its plain score.
 
 `InanimateGrabbableTests.cs` (objects built like Grabbable.prefab, far from the origin):
 
