@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6503013362518895053}
   - component: {fileID: 8581232441480919158}
+  - component: {fileID: 4024145729891708096}
   m_Layer: 6
   m_Name: Target
   m_TagString: Untagged
@@ -46,6 +47,36 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 968ccd9e9ef820f4c940014f8a3ff908, type: 3}
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.Target
+  hittableZones:
+  - zone: {fileID: 59940349998126915}
+    score: 100
+--- !u!50 &4024145729891708096
+Rigidbody2D:
+  serializedVersion: 5
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 198996200510629932}
+  m_BodyType: 2
+  m_Simulated: 1
+  m_UseFullKinematicContacts: 0
+  m_UseAutoMass: 0
+  m_Mass: 1
+  m_LinearDamping: 0
+  m_AngularDamping: 0.05
+  m_GravityScale: 1
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_Interpolate: 0
+  m_SleepingMode: 1
+  m_CollisionDetection: 0
+  m_Constraints: 0
 --- !u!1 &260140924016562694
 GameObject:
   m_ObjectHideFlags: 0
@@ -227,7 +258,6 @@ GameObject:
   m_Component:
   - component: {fileID: 3040637471132206293}
   - component: {fileID: 59940349998126915}
-  - component: {fileID: 7679750334326841558}
   m_Layer: 6
   m_Name: Hittable
   m_TagString: Untagged
@@ -297,19 +327,6 @@ BoxCollider2D:
   m_AutoTiling: 0
   m_Size: {x: 1, y: 1}
   m_EdgeRadius: 0
---- !u!114 &7679750334326841558
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2712864081970443063}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 55893020ddb11ad4f9eb0c50626d846c, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: BilliardSling::BilliardSling.HittableCollider
-  scoreValue: 100
 --- !u!1 &3214101014839658359
 GameObject:
   m_ObjectHideFlags: 0
