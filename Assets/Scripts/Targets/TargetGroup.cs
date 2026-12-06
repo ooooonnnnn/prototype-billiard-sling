@@ -5,7 +5,7 @@ namespace BilliardSling
 {
     /// <summary>
     /// Root of a target group (TargetGroup.prefab): references its targets (child Target instances)
-    /// and the final target. A hit on the final target's hittable collider scores its value plus
+    /// and the final target. A hit on a hittable zone of the final target scores the zone's score plus
     /// <see cref="FinalTargetBonus"/>. The number of targets is not enforced.
     /// </summary>
     public class TargetGroup : MonoBehaviour
@@ -16,7 +16,7 @@ namespace BilliardSling
         [Tooltip("The final target: hitting it gives the bonus on top of its score.")]
         [SerializeField] private Target finalTarget;
 
-        [Tooltip("Extra points added to the final target's hittable score.")]
+        [Tooltip("Extra points added to the score of a hit on the final target's hittable zones.")]
         [SerializeField, Min(0)] private int finalTargetBonus = 200;
 
         public IReadOnlyList<Target> Targets => targets;
