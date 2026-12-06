@@ -81,34 +81,50 @@ namespace BilliardSling.Tests
                 yield return new WaitForFixedUpdate();
         }
 
-        private static Vector2 HittableTop(GameObject target)
+        /// <summary>Top centre of a collider, where a projectile coming straight down touches it.</summary>
+        private static Vector2 Top(Collider2D zone) => new Vector2(zone.bounds.center.x, zone.bounds.max.y);
+
+        /// <summary>The first hittable zone of a target and its score.</summary>
+        private static Collider2D FirstZone(Target target, out int score)
         {
-            // The Hittable circle's top, where a projectile coming straight down touches it.
-            var circle = target.GetComponentInChildren<HittableCollider>().GetComponent<CircleCollider2D>();
-            return (Vector2)circle.transform.position + circle.offset + Vector2.up * circle.radius;
+            Assert.Greater(target.HittableZones.Count, 0);
+            Target.ZoneScore entry = target.HittableZones[0];
+            score = entry.score;
+            return entry.zone;
+        }
+
+        private IEnumerator HitFromAbove(Collider2D zone)
+        {
+            CreateProjectile(Top(zone) - Origin + Vector2.up * 3f, Vector2.down * FastSpeed);
+            yield return Steps(40);
         }
 
         // ---------- tests ----------
 
         [Test]
-        public void Prefabs_HaveHittableAndNonHittableStaticObstacleColliders()
+        public void Prefabs_RootHoldsZoneScores_StaticObstacleColliders()
         {
-            var target = Spawn("Assets/Prefabs/Target.prefab", Vector2.zero);
+            var go = Spawn("Assets/Prefabs/Target.prefab", Vector2.zero);
+            var target = go.GetComponent<Target>();
+            var rootBody = go.GetComponent<Rigidbody2D>();
+            Assert.IsNotNull(rootBody);
+            Assert.AreEqual(RigidbodyType2D.Static, rootBody.bodyType);
+            Assert.AreEqual(Vector3.one, go.transform.localScale);
+
             int obstacle = LayerMask.NameToLayer(EnemyLayers.Obstacle);
-            var colliders = target.GetComponentsInChildren<Collider2D>();
-            Assert.GreaterOrEqual(colliders.Length, 2);
+            var colliders = go.GetComponentsInChildren<Collider2D>();
             int hittable = 0;
             foreach (var c in colliders)
             {
                 Assert.AreEqual(obstacle, c.gameObject.layer, c.name);
-                Assert.IsNull(c.attachedRigidbody, c.name);
+                Assert.AreSame(rootBody, c.attachedRigidbody, c.name);
                 Assert.AreEqual("Bouncy", c.sharedMaterial != null ? c.sharedMaterial.name : null, c.name);
-                if (c.GetComponent<HittableCollider>() != null)
+                if (target.ZoneScores.ContainsKey(c))
                     hittable++;
             }
             Assert.GreaterOrEqual(hittable, 1);
-            Assert.Less(hittable, colliders.Length);
-            Assert.AreEqual(Vector3.one, target.transform.localScale);
+            Assert.AreEqual(target.ZoneScores.Count, hittable, "every zone is a collider of the target");
+            Assert.Less(hittable, colliders.Length, "the target has a non-hittable collider");
 
             var group = Spawn("Assets/Prefabs/TargetGroup.prefab", new Vector2(0f, 20f)).GetComponent<TargetGroup>();
             Assert.GreaterOrEqual(group.Targets.Count, 2);
@@ -117,26 +133,41 @@ namespace BilliardSling.Tests
         }
 
         [UnityTest]
-        public IEnumerator FastProjectile_OnHittable_ScoresOnce()
+        public IEnumerator FastProjectile_OnEachZone_ScoresThatZonesValueOnce()
         {
-            var target = Spawn("Assets/Prefabs/Target.prefab", Vector2.zero);
-            int score = target.GetComponentInChildren<HittableCollider>().ScoreValue;
-            Vector2 top = HittableTop(target);
-            CreateProjectile(top - Origin + Vector2.up * 3f, Vector2.down * FastSpeed);
-            yield return Steps(40);
+            var target = Spawn("Assets/Prefabs/Target.prefab", Vector2.zero).GetComponent<Target>();
+            Collider2D prefabZone = FirstZone(target, out int prefabScore);
 
+            // A second zone, 5 units to the right, with its own score (the root's static body receives its hits too).
+            var extra = new GameObject("ExtraZone");
+            extra.layer = target.gameObject.layer;
+            extra.transform.SetParent(target.transform, false);
+            extra.transform.localPosition = new Vector3(5f, 0f, 0f);
+            var extraZone = extra.AddComponent<BoxCollider2D>();
+            const int extraScore = 7;
+            target.SetZoneScore(extraZone, extraScore);
+            Assert.AreNotEqual(prefabScore, extraScore);
+            yield return new WaitForFixedUpdate();
+
+            yield return HitFromAbove(prefabZone);
             Assert.AreEqual(1, gained.Count);
-            Assert.AreEqual(score, gained[0].amount);
-            Assert.Less(Vector2.Distance(top, gained[0].position), 0.2f);
+            Assert.AreEqual(prefabScore, gained[0].amount);
+            Assert.Less(Vector2.Distance(Top(prefabZone), gained[0].position), 0.2f);
+
+            gained.Clear();
+            yield return HitFromAbove(extraZone);
+            Assert.AreEqual(1, gained.Count);
+            Assert.AreEqual(extraScore, gained[0].amount);
+            Assert.Less(Vector2.Distance(Top(extraZone), gained[0].position), 0.2f);
         }
 
         [UnityTest]
-        public IEnumerator FastProjectile_OnNonHittable_ScoresNothing()
+        public IEnumerator FastProjectile_OnColliderNotInDictionary_ScoresNothing()
         {
-            var target = Spawn("Assets/Prefabs/Target.prefab", Vector2.zero);
+            var target = Spawn("Assets/Prefabs/Target.prefab", Vector2.zero).GetComponent<Target>();
             Collider2D frame = null;
             foreach (var c in target.GetComponentsInChildren<Collider2D>())
-                if (c.GetComponent<HittableCollider>() == null)
+                if (!target.ZoneScores.ContainsKey(c))
                     frame = c;
             Assert.IsNotNull(frame);
 
@@ -150,21 +181,21 @@ namespace BilliardSling.Tests
         }
 
         [UnityTest]
-        public IEnumerator SlowOrUnarmedProjectile_OnHittable_ScoresNothing()
+        public IEnumerator SlowOrUnarmedProjectile_OnZone_ScoresNothing()
         {
-            var slowTarget = Spawn("Assets/Prefabs/Target.prefab", Vector2.zero);
-            var slow = CreateProjectile(HittableTop(slowTarget) - Origin + Vector2.up * 1f, Vector2.down * SlowSpeed);
+            var slowTarget = Spawn("Assets/Prefabs/Target.prefab", Vector2.zero).GetComponent<Target>();
+            var slow = CreateProjectile(Top(FirstZone(slowTarget, out _)) - Origin + Vector2.up * 1f, Vector2.down * SlowSpeed);
             Assert.IsFalse(slow.IsArmed);
 
-            var unarmedTarget = Spawn("Assets/Prefabs/Target.prefab", new Vector2(20f, 0f));
-            CreateProjectile(HittableTop(unarmedTarget) - Origin + Vector2.up * 3f, Vector2.down * FastSpeed, armed: false);
+            var unarmedTarget = Spawn("Assets/Prefabs/Target.prefab", new Vector2(20f, 0f)).GetComponent<Target>();
+            CreateProjectile(Top(FirstZone(unarmedTarget, out _)) - Origin + Vector2.up * 3f, Vector2.down * FastSpeed, armed: false);
             yield return Steps(40);
 
             Assert.AreEqual(0, gained.Count);
         }
 
         [UnityTest]
-        public IEnumerator Group_FinalTarget_ScoresPlusBonus_OtherTarget_PlainScore()
+        public IEnumerator Group_FinalTarget_ScoresZonePlusBonus_OtherTarget_PlainZoneScore()
         {
             var group = Spawn("Assets/Prefabs/TargetGroup.prefab", Vector2.zero).GetComponent<TargetGroup>();
             Target final = group.FinalTarget;
@@ -174,18 +205,16 @@ namespace BilliardSling.Tests
                     other = t;
             Assert.IsNotNull(final);
             Assert.IsNotNull(other);
-            int finalScore = final.GetComponentInChildren<HittableCollider>().ScoreValue;
-            int otherScore = other.GetComponentInChildren<HittableCollider>().ScoreValue;
+            Collider2D finalZone = FirstZone(final, out int finalScore);
+            Collider2D otherZone = FirstZone(other, out int otherScore);
             Assert.Greater(group.FinalTargetBonus, 0);
 
-            CreateProjectile(HittableTop(final.gameObject) - Origin + Vector2.up * 3f, Vector2.down * FastSpeed);
-            yield return Steps(40);
+            yield return HitFromAbove(finalZone);
             Assert.AreEqual(1, gained.Count);
             Assert.AreEqual(finalScore + group.FinalTargetBonus, gained[0].amount);
 
             gained.Clear();
-            CreateProjectile(HittableTop(other.gameObject) - Origin + Vector2.up * 3f, Vector2.down * FastSpeed);
-            yield return Steps(40);
+            yield return HitFromAbove(otherZone);
             Assert.AreEqual(1, gained.Count);
             Assert.AreEqual(otherScore, gained[0].amount);
         }
