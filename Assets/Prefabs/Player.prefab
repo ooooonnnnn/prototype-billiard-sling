@@ -282,6 +282,7 @@ MonoBehaviour:
   tipHitMask:
     serializedVersion: 2
     m_Bits: 449
+  grabKickSettings: {fileID: 11400000, guid: 2f401db466315f5418f1dcf6d3833105, type: 2}
   lineColor: {r: 1, g: 1, b: 1, a: 1}
   fastLineColor: {r: 1, g: 0.3, b: 0.2, a: 1}
 --- !u!114 &2914317181728700278
