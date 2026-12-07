@@ -10,7 +10,7 @@ namespace BilliardSling
     public class GrabKickSettings : ScriptableObject
     {
         [Tooltip("Impulse (N·s) applied to the grabbed enemy's Rigidbody2D along the chosen tangent; its velocity changes by kickImpulse / mass.")]
-        [Min(0f)] public float kickImpulse = 0.3f;
+        public float kickImpulse = 0.3f;
 
         [Tooltip("Below this player speed (units/s) at grab time there is no kick (the direction is undefined).")]
         [Min(0f)] public float minPlayerSpeed = 0.1f;

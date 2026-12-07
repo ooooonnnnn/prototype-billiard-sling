@@ -12,5 +12,5 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c787e08ce698b85438c4e09c01babfd7, type: 3}
   m_Name: GrabKickSettings
   m_EditorClassIdentifier: BilliardSling::BilliardSling.GrabKickSettings
-  kickImpulse: 0.3
+  kickImpulse: -1
   minPlayerSpeed: 0.1
