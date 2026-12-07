@@ -51,6 +51,7 @@ Assets/
     Score/ScoreKeeper.cs      score total, top-centre text, spawns a popup per gain
     Score/ScorePopup.cs       score popup: colour by amount (gradient), rise, fade, self-destroy
     Targets/                  Target, TargetGroup
+    UI/PlayerSpeedText.cs     bottom-left "Speed: x.x" text (player Rigidbody2D speed)
     SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
     SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
   Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
@@ -61,6 +62,7 @@ Assets/
   Prefabs/ScorePopup.prefab      world-space canvas with a legacy Text child, ScorePopup
   Prefabs/Target.prefab          static target: root static Rigidbody2D + zone scores; grey Frame (non-hittable) + green Hittable zone, Obstacle layer
   Prefabs/TargetGroup.prefab     two Target instances, one of them the final target (bonus)
+  Prefabs/UI/PlayerSpeedText.prefab  bottom-left legacy Text + PlayerSpeedText; parent it under a Screen Space Overlay canvas
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
@@ -375,6 +377,16 @@ Prefabs only: no targets or groups are placed in Level01.
 | `fadeBackDuration` | 1 s | Real seconds to fade linearly from `slowTimeScale` back to 1 |
 | `cooldown` | 5 s | Real seconds after time is back to normal before it can be used again |
 
+## UI
+
+### Player speed text (PlayerSpeedText.prefab)
+
+`Assets/Scripts/UI/PlayerSpeedText.cs` — every frame (`Update`) sets its `text` to `"Speed: " + body.linearVelocity.magnitude` with one decimal (e.g. `Speed: 5.3`, invariant culture). Fields: `text` (legacy `Text`; empty = the Text on the same object), `body` (Rigidbody2D; empty = the Rigidbody2D of the object tagged `Player`, looked up until found).
+
+`Assets/Prefabs/UI/PlayerSpeedText.prefab`: one object — RectTransform anchored and pivoted bottom-left, at (20, 20) (20 px margin), 400 x 50; legacy `Text` (built-in LegacyRuntime font, size 32, white, lower left, overflow on, not a raycast target, shows `Speed: 0.0`) and `PlayerSpeedText` (`text` = that Text, `body` empty).
+
+Placement: drop the prefab as a child of any Screen Space Overlay canvas (e.g. the scene's UI canvas, CanvasScaler 1920 x 1080); it sits in the canvas's bottom-left corner. It is not placed in Level01 by this change.
+
 ## Tests
 
 PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > PlayMode).
@@ -476,3 +488,7 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - activation sets the time scale to the factor and scales `fixedDeltaTime` immediately; the scale holds for the slow duration, is halfway between factor and 1 mid-fade (rising, `fixedDeltaTime` following it) and exactly 1 (with the original `fixedDeltaTime`) at the end of the fade, then the cooldown runs and the ability is available again; the indicator is shown only while available;
 - `TryActivate` is refused while slowed, while fading back and during the cooldown (time scale untouched), and works again after the cooldown;
 - disabling or destroying the component mid-slow restores the time scale and `fixedDeltaTime`.
+
+`PlayerSpeedTextTests.cs` (a body far from the origin and an overlay canvas built in code):
+
+- the text shows the assigned body's speed with one decimal: velocity (3, 4) -> `Speed: 5.0`, (0, -2.34) -> `Speed: 2.3`, zero -> `Speed: 0.0`.
