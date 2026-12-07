@@ -46,7 +46,7 @@ Assets/
     Enemy/KnockOut.cs         knock-out state (death; non-lethal stun disabled in code), timer, dark blue tint, KnockedOut / Recovered events
     Enemy/EnemySpawner.cs     spawns N enemies at random free points on level start
     Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy") and mask helpers
-    Tether/                   Tether, TetherAutoAim, TetherMouseInput, SlingDamage, throw-effect strategy
+    Tether/                   Tether, TetherAutoAim, TetherMouseInput, SlingDamage, throw-effect strategy, GrabKickSettings
     Score/ScoreEvents.cs      shared score contract: ScoreEvents.Gain(amount, worldPosition) / ScoreGained event
     Score/ScoreKeeper.cs      score total, top-centre text, spawns a popup per gain
     Score/ScorePopup.cs       score popup: colour by amount (gradient), rise, fade, self-destroy
@@ -67,6 +67,7 @@ Assets/
   Tests/PlayMode/             PlayMode tests, assembly "BilliardSling.Tests.PlayMode"
   Settings/                   URP / renderer / input action assets from the template
   Settings/SlowMotionSettings.asset  slow-motion tunables used by Level01
+  Settings/GrabKickSettings.asset    grab-kick tunables, referenced by the Player prefab's Tether
 ```
 
 ### Scene: Level01
@@ -246,6 +247,7 @@ Scripts in `Assets/Scripts/Tether/`:
   - **Reel back** (`Retracting`, tip moves to the player at `reelSpeed`, then `Idle`) when LMB is released, when the tip has travelled `maxDistance`, or when it hits a collider whose `IGrabbable` (looked up with `GetComponentInParent`) is missing or has `CanBeGrabbed == false` (obstacles, walls, anything else).
   - **Attached**: hitting an `IGrabbable` with `CanBeGrabbed == true` calls `OnGrabbed()` and adds a `DistanceJoint2D` on the player connected to `Body` (centre to centre, `maxDistanceOnly`, length = `ropeLength` whatever the grab distance, collision between the two enabled): a slack rope, so a body grabbed closer than `ropeLength` is not pulled until the player moves away and the rope goes taut. A body grabbed farther than `ropeLength` (possible when `ropeLength < maxDistance`) is pulled in to `ropeLength` at once: in Level01 with `ropeLength` 2 and a grab at 4.5, the two bodies close the gap in 4 physics steps (about 0.6 units per step) and end with no leftover velocity, so the snap does not fling anything. The line now goes player -> grabbed body. If the body is destroyed while attached, the tether just goes idle.
   - **Collision immunity while attached** (`TetheredCollisionImmunity`, on the grabbed body's Rigidbody2D GameObject; the tether adds it on the first grab if missing, enables it and hands it the rope joint on attach, disables it on release/detach; no tunables): while the body is held, contacts with any other non-static Rigidbody2D (enemies, projectiles, the player; dynamic or kinematic) don't change its velocity. It records the body's velocity going into each physics step (`FixedUpdate`, execution order -100). After a step in which the body touched another rigidbody, its collision callbacks (`OnCollisionEnter2D` / `OnCollisionStay2D`) replace the velocity with the one it would have had without those contacts: the recorded velocity plus gravity and linear damping, plus the impulses of that step's contacts with colliders without a Rigidbody2D (or with a Static one), then limited by the rope (taut rope: the outward speed relative to the player is removed). Rebuilding from the pre-step velocity, rather than subtracting the reported contact impulses, also drops the extra rope impulse a contact provokes (a hit from the player's side would otherwise make the rope kick the body inward) and continuous-collision impulses that aren't reported. So the body still bounces off walls and obstacles and still follows the rope. The other body keeps its normal collision response (it is pushed / bounced off), and all collision callbacks still fire, so `SlingDamage` damage and self-damage still happen. The contact still moves the held body during the step it happens in (one step of its velocity change, a few hundredths of a unit); in Level01 a 7.5 u/s swing through an enemy overlaps it by about 0.01 units, then the enemy is shoved out of the way (it can leave faster than the held body, up to about 11 u/s in that check), with no sinking. A kinematic or very heavy body is not shoved, so the held body can press into it (expected, not tested). After release the body collides normally again.
+  - **Grab kick**: at the moment the tether attaches to an *enemy* (a grabbed body with an `Enemy` component; both the instant grab and a grab by the flying tip; inanimate grabbables never), the enemy's Rigidbody2D gets `AddForce(tangent * kickImpulse, ForceMode2D.Impulse)`, so its velocity changes by `kickImpulse / mass` (with the asset's 0.3 and the prefab's mass 0.2: 1.5 u/s). The two tangents are perpendicular to the rope direction (player -> enemy centre, at attach time); the one with the larger dot product with the player's Rigidbody2D velocity is used (exact tie, i.e. velocity along the rope: the counter-clockwise one). If the player's speed is below `minPlayerSpeed` there is no kick (direction undefined), and none if the Tether has no `grabKickSettings` assigned. Once per grab: nothing more while held; a new grab after a release kicks again. `TetheredCollisionImmunity` is unaffected (it only cancels rigidbody contact impulses). Tunables in `GrabKickSettings` (below).
   - **Throw**: releasing LMB while attached destroys the joint and calls `OnReleased()`; the body keeps its velocity. If it is faster than `fastSpeedThreshold` at that moment, the tether gets an `IThrowEffectSource` from the grabbable's GameObject and applies its `IThrowEffect`.
   - Line: the `LineRenderer` (2 points, world space) is shown while not idle. **Fast indication:** the line uses `fastLineColor` instead of `lineColor` while the grabbed body is faster than `fastSpeedThreshold`.
 - `TetherAutoAim` — picks the tether's target; the cursor is used only when there are no enemies and nothing to grab. `TryGetAimTarget(out Vector2 aimPoint, out IGrabbable target)` is evaluated once at press time, from the player's Rigidbody2D position; `target` is the chosen grabbable enemy or projectile (rules 1-3), null for a non-grabbable enemy (rule 4) or the cursor (rule 5); `TryGetAimPoint(out Vector2)` gives the point only. A grabbable target in reach is grabbed instantly (see Tether); otherwise the tip flies in that fixed direction (the target may move away meanwhile). Definitions: *enemy* = any object with an `Enemy` component; *grabbable enemy* = an enemy whose `IGrabbable.CanBeGrabbed` is true (the base enemy: always, so every enemy); *projectile* = an inanimate grabbable, i.e. any other `IGrabbable` (e.g. `InanimateGrabbable`) with `CanBeGrabbed` true (found through the interface with `FindObjectsByType`, no layer needed; an `IGrabbable` on a GameObject that also has an `Enemy` counts as that enemy); *grabbable* = anything the tether can grab right now (grabbable enemies and projectiles); *in range* = target centre (its `Body` position, else its transform) within the tether's `maxDistance` of the player (inclusive); *closest* = smallest straight-line distance to that centre. No line-of-sight check. Rules, in order:
@@ -274,8 +276,16 @@ Scripts in `Assets/Scripts/Tether/`:
 | `fastSpeedThreshold` | 3.5 | At or above this speed (units/s) a grabbed/thrown body is damaging and a throw gets its effect. With a 5-unit rope and a knocked-out enemy (mass 1), circling swings peak at about 5.7-6.4 u/s, and a straight drag at full player speed reaches about 5.9 u/s when the rope snaps taut (both measured with enemy linear damping 0.5; the prefab now uses 0.1, so swings can be faster) |
 | `damageFactor` | 1 | ConversionFactor: damage = mass * impact speed * this * the body's `SlingDamage.damageMultiplier` * the throw-effect `EffectMultiplier` |
 | `tipHitMask` | Default, Obstacle, Enemy, Grabbable (prefab; script default Everything) | Layers the tip can hit (the player's own colliders are always skipped) |
+| `grabKickSettings` | `Assets/Settings/GrabKickSettings.asset` (script default none = no kick) | Grab-kick tunables (see below) |
 | `lineColor` | white | Tether line color |
 | `fastLineColor` | (1, 0.3, 0.2) red | Line color while the grabbed body is at or above the threshold |
+
+#### Tunable values (GrabKickSettings.asset; Assets > Create > Billiard Sling > Grab Kick Settings)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `kickImpulse` | 0.3 N·s | Impulse given to a freshly grabbed enemy along the chosen tangent (velocity change = impulse / mass: 1.5 u/s on a mass-0.2 enemy) |
+| `minPlayerSpeed` | 0.1 u/s | Below this player speed at grab time there is no kick |
 
 ### Inanimate grabbables (Grabbable.prefab)
 
@@ -407,6 +417,13 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - grabs a grabbable at 1.5 units with `ropeLength` 3, at 4 with `ropeLength` 3 and at 4 with `ropeLength` 7 (`maxDistance` 5; OnGrabbed, joint length = `ropeLength` every time, max-distance-only): grabbed inside the rope length the rope is slack (the body stays put), grabbed beyond it the body is pulled in to `ropeLength` without a violent snap; when flung outward the body goes out to `ropeLength` but never past it; release removes the joint and calls OnReleased;
 - a fast held body hitting an IDamageable deals one hit of factor * mass * speed (checked for two masses and two speeds); one below the threshold deals none;
 - a release at or above the threshold doubles velocity and damage (one hit of 2 * mass * doubled speed), and the effect ends once the body is stopped; a release below the threshold keeps the velocity, no effect, no damage.
+
+`GrabKickTests.cs` (a player Rigidbody2D with a set velocity and its own `GrabKickSettings` instance: impulse 0.3, min speed 0.1; real `Enemy` objects of mass 0.2 with AI off, no gravity or damping, grabbed at 2 units so the rope is slack; built far from the origin):
+
+- the kick is perpendicular to the rope and on the side of the player's velocity: player velocity (1, 2) and (-1, -2) with the enemy on +x, and a diagonal rope; speed change = impulse / mass (1.5 u/s);
+- a grab by the flying tip (no instant-grab target) kicks too;
+- no kick with the player still or below `minPlayerSpeed`; no kick for a non-enemy grabbable (`TestGrabbable`);
+- once per grab: the velocity stays at the kick for 10 held steps; a release and new grab kicks once more.
 
 `ScoreTests.cs` (test-only objects built far from the origin; enemies built in code with the script defaults hitScore 5, killScore 10, max health 100):
 
