@@ -25,6 +25,12 @@ namespace BilliardSling
     /// missing) keeps contacts with other rigidbodies from changing its velocity; it is turned off again
     /// on release.
     ///
+    /// Grab kick: when the tether attaches to an enemy (a body with an <see cref="Enemy"/>; instant grab
+    /// or tip hit, once per grab), the enemy gets an impulse of <see cref="GrabKickSettings.kickImpulse"/>
+    /// along whichever of the two rope tangents (perpendicular to player -> enemy centre) is closest to
+    /// the player's velocity; none if the player is slower than <see cref="GrabKickSettings.minPlayerSpeed"/>
+    /// or no settings are assigned.
+    ///
     /// Input is injected: <see cref="TetherMouseInput"/> calls Press/Release from the left mouse button,
     /// tests call them directly.
     /// </summary>
@@ -53,6 +59,9 @@ namespace BilliardSling
 
         [Tooltip("Layers the tip can hit. Anything hit that is not a grabbable IGrabbable makes it reel back.")]
         [SerializeField] private LayerMask tipHitMask = ~0;
+
+        [Tooltip("Grab kick settings (impulse given to an enemy when first grabbed). None = no kick.")]
+        [SerializeField] private GrabKickSettings grabKickSettings;
 
         [Tooltip("Line color.")]
         [SerializeField] private Color lineColor = Color.white;
@@ -85,6 +94,7 @@ namespace BilliardSling
         public float FastSpeedThreshold => fastSpeedThreshold;
         public float DamageFactor => damageFactor;
         public IGrabbable Grabbed => grabbed;
+        public GrabKickSettings GrabKickSettings { get => grabKickSettings; set => grabKickSettings = value; }
         public DistanceJoint2D Joint => joint;
         /// <summary>Attached by an instant grab and the visual tip has not reached the body yet.</summary>
         public bool VisualTipTravelling => visualTipTravelling;
@@ -260,6 +270,27 @@ namespace BilliardSling
             State = TetherState.Attached;
             grabbedSling.BeginHold();
             grabbed.OnGrabbed();
+            ApplyGrabKick();
+        }
+
+        /// <summary>
+        /// Grab kick (enemies only): impulse along the rope tangent closest to the player's velocity.
+        /// On a tie (velocity along the rope) the counter-clockwise tangent is used.
+        /// </summary>
+        private void ApplyGrabKick()
+        {
+            if (grabKickSettings == null || grabbedBody.GetComponent<Enemy>() == null)
+                return;
+            Vector2 velocity = playerBody.linearVelocity;
+            if (velocity.magnitude < grabKickSettings.minPlayerSpeed || velocity.sqrMagnitude < 1e-12f)
+                return;
+            Vector2 rope = grabbedBody.position - playerBody.position;
+            if (rope.sqrMagnitude < 1e-12f)
+                return;
+            Vector2 tangent = new Vector2(-rope.y, rope.x).normalized;
+            if (Vector2.Dot(tangent, velocity) < 0f)
+                tangent = -tangent;
+            grabbedBody.AddForce(tangent * grabKickSettings.kickImpulse, ForceMode2D.Impulse);
         }
 
         private void Throw()
