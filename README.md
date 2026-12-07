@@ -72,14 +72,24 @@ Assets/
 
 ### Scene: Level01
 
-- **Main Camera** — orthographic, size 15, at (0, 0, -10). Never moves. Visible area is 30 units tall (about 53.3 x 30 at 16:9). The size is the zoom: a plain camera setting; objects keep their world sizes, so a larger size shows them smaller and the arena bigger.
-- **Global Light 2D** — from the template.
-- **Player** — prefab instance at the origin.
-- **EnemySpawner** — spawns the enemies on start (see Enemy below).
-- **Level** — parent of all walls and obstacles (see below).
-- **ScoreHUD** — the score display and `ScoreKeeper` (see [Score](#score)).
-- **SlowMotion** — the `SlowMotion` component and, as child, the `SlowMotionCanvas` with the "slow-mo available" text (see [Slow motion](#slow-motion-slowmotion-in-level01)).
-- **Grabbables** — parent of the four inanimate grabbables (see [Inanimate grabbables](#inanimate-grabbables-grabbableprefab)). Not under `Level`: `LevelBoundsTests` requires every collider under `Level` to be a static Obstacle.
+Root objects are grouped by empty separator objects named `--- <group> ---` (at the origin, no components). They are flat siblings, not parents: each group's objects follow its separator in this order.
+
+- **`--- Camera & Lighting ---`**
+  - **Main Camera** — orthographic, size 15, at (0, 0, -10). Never moves. Visible area is 30 units tall (about 53.3 x 30 at 16:9). The size is the zoom: a plain camera setting; objects keep their world sizes, so a larger size shows them smaller and the arena bigger.
+  - **Global Light 2D** — from the template.
+- **`--- Level ---`**
+  - **Level** — parent of all walls and obstacles (see below).
+  - **Grabbables** — parent of the four inanimate grabbables (see [Inanimate grabbables](#inanimate-grabbables-grabbableprefab)). Not under `Level`: `LevelBoundsTests` requires every collider under `Level` to be a static Obstacle.
+  - **TargetGroup** — targets (see [Targets](#targets-targetprefab-targetgroupprefab)).
+- **`--- Gameplay ---`**
+  - **Player** — prefab instance at the origin.
+  - **EnemySpawner** — spawns the enemies on start (see Enemy below).
+- **`--- Functionality ---`** (logic objects without UI)
+  - **ScoreKeeper** — the `ScoreKeeper` component (see [Score](#score)).
+  - **SlowMotion** — the `SlowMotion` component (see [Slow motion](#slow-motion-slowmotion-in-level01)).
+- **`--- UI ---`** (every canvas; one root canvas per HUD element, placed at the end of this group)
+  - **ScoreHUD** — canvas with the score text (top centre).
+  - **SlowMotionCanvas** — canvas with the "slow-mo available" text (top right).
 
 ### Level geometry (Level01)
 
@@ -321,7 +331,7 @@ Scripts in `Assets/Scripts/Score/`:
 - `ScoreKeeper` — subscribes while enabled; `Score` starts at 0, adds each gain, shows the total in its `scoreText` and instantiates `popupPrefab` at the gain's world position (then `Show(amount)`).
 - `ScorePopup` — sets its `text` to the amount, coloured `colorByScore.Evaluate(Min(1, amount / bestScoreForColor))`. It rises linearly from where it was created by `riseDistance` world units over its whole life (`unfadedDuration + fadeTime`), stays fully opaque for `unfadedDuration` seconds, then its alpha goes linearly to 0 over `fadeTime` and it destroys itself. Scaled game time (`Time.deltaTime`).
 
-Level01: root object `ScoreHUD` — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080), `ScoreKeeper` (`scoreText` = child, `popupPrefab` = ScorePopup.prefab). Child `ScoreText`: legacy `Text` (built-in LegacyRuntime font, size 56, white, upper centre), anchored top centre, 20 px below the top edge, shows `0` at start. No EventSystem / raycaster (nothing to click).
+Level01: root object `ScoreKeeper` (Functionality group) — `ScoreKeeper` (`scoreText` = `ScoreHUD/ScoreText`, `popupPrefab` = ScorePopup.prefab). Root object `ScoreHUD` (UI group) — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080); UI only. Child `ScoreText`: legacy `Text` (built-in LegacyRuntime font, size 56, white, upper centre), anchored top centre, 20 px below the top edge, shows `0` at start. No EventSystem / raycaster (nothing to click).
 
 `ScorePopup.prefab`: root `ScorePopup` (RectTransform 300 x 100, scale 0.01 = 3 x 1 world units) with a World Space Canvas (sorting order 10, drawn over the sprites) and `ScorePopup`; child `Text` (legacy Text, LegacyRuntime font, size 64, centred, stretched over the root).
 
@@ -364,7 +374,7 @@ Prefabs only: no targets or groups are placed in Level01.
 - `Time.fixedDeltaTime` is scaled with the time scale (`fixed timestep found on Awake * timeScale`, i.e. 0.02 * scale with the project's Fixed Timestep) so physics keeps stepping smoothly in slow motion; it is restored exactly when time is back to normal, and when the component is disabled or destroyed mid-sequence (disabling also makes the ability available again, no cooldown).
 - `TryActivate()` starts it from code (the RMB press calls it); it returns false when not available. `State` (Available / Slow / FadingBack / Cooldown) and `IsAvailable` expose the state.
 - UI: "slow-mo available" in the top right, shown only while the ability is available (hidden while active and during cooldown). `SlowMotion.availableIndicator` points at the text object, which is set active/inactive.
-- Level01 hierarchy: root `SlowMotion` (SlowMotion, `settings` = `Assets/Settings/SlowMotionSettings.asset`) > `SlowMotionCanvas` (Canvas, Screen Space Overlay; CanvasScaler, scale with screen size, reference 1920 x 1080, match 0.5) > `SlowMoAvailableText` (legacy uGUI `Text`, built-in LegacyRuntime font, size 36, white, upper-right aligned, anchored to the top-right corner at (-24, -16), 400 x 60, no raycast target). No TextMeshPro, no EventSystem (nothing to click).
+- Level01 hierarchy: root `SlowMotion` (Functionality group; SlowMotion, `settings` = `Assets/Settings/SlowMotionSettings.asset`, `availableIndicator` = `SlowMotionCanvas/SlowMoAvailableText`). Separate root `SlowMotionCanvas` (UI group; Canvas, Screen Space Overlay; CanvasScaler, scale with screen size, reference 1920 x 1080, match 0.5) > `SlowMoAvailableText` (legacy uGUI `Text`, built-in LegacyRuntime font, size 36, white, upper-right aligned, anchored to the top-right corner at (-24, -16), 400 x 60, no raycast target). No TextMeshPro, no EventSystem (nothing to click).
 
 #### Tunable values (SlowMotionSettings.asset; Assets > Create > Billiard Sling > Slow Motion Settings)
 
