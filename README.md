@@ -13,7 +13,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Tether / sling** — hold LMB to shoot a tether; it aims itself: at the closest enemy within reach (every enemy is grabbable), else the closest projectile within reach, else the closest grabbable thing anywhere, and only with no enemies and nothing to grab at the cursor (see [Tether](#tether-on-the-player) for the full rules). If the auto-aimed target is grabbable and within the tether's reach (`maxDistance`, centre distance), it is grabbed instantly on press, even with obstacles in between; only the drawn tip still travels out to it at `tipSpeed`. Otherwise the tip flies as a real projectile: it reels back on release, at max distance, or when it hits anything that can't be grabbed. Hitting a grabbable target (an enemy or an inanimate grabbable) attaches it if it is within the tether's reach (`maxDistance`), on a slack rope of its own length (`ropeLength`), wherever it was grabbed: it goes taut only at that length (a target grabbed farther away is pulled in to it), so move away to pull and swing it. While it is at or above the speed threshold it is damaging (momentum-based damage) and the line turns red. Release LMB to throw it; a fast throw gets the target's throw effect (base enemy: twice the speed, double damage).
 - **Score** — starts at 0, shown as a number at the top centre of the screen. A damaging sling hit (any slung or thrown body: enemy or inanimate grabbable) on a living enemy scores 5; a hit that kills it scores 15 (5 + 10, one gain). A number pops up where it happened, coloured by the amount, rises and fades out. See [Score](#score).
 - **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
-- **Targets** (prefabs only, none placed in Level01 yet) — static level pieces with a green hittable zone and a grey non-hittable frame. Hitting a hittable zone with a damaging projectile (any slung/thrown body, while it would deal damage) scores that zone's value (set per zone on the target's root); the frame only bounces. A **target group** holds several targets, one of them the final target, which scores extra points. Score is raised through `ScoreEvents`.
+- **Targets** (one `TargetGroup` instance placed in Level01, at (12.16, -0.25)) — static level pieces with a green hittable zone and a grey non-hittable frame. Hitting a hittable zone with a damaging projectile (any slung/thrown body, while it would deal damage) scores that zone's value (set per zone on the target's root); the frame only bounces. A **target group** holds several targets, one of them the final target, which scores extra points. Score is raised through `ScoreEvents`.
 - **Controls guide** — a list of the controls in the top left, visible at start; Tab hides / shows it. While it is hidden, "Tab: show controls" is shown at the top centre, below the score (see [Controls guide](#controls-guide-controlsguideprefab)).
 - **Slow motion** — RMB slows time to a fraction of normal speed at once, keeps it slow for a while, fades back to normal speed, then the ability cools down. "slow-mo available" is shown in the top right while it can be used (see [Slow motion](#slow-motion-slowmotion-in-level01)).
 
@@ -86,7 +86,7 @@ Root objects are grouped by empty separator objects named `--- <group> ---` (at 
 - **`--- Level ---`**
   - **Level** — parent of all walls and obstacles (see below).
   - **Grabbables** — parent of the four inanimate grabbables (see [Inanimate grabbables](#inanimate-grabbables-grabbableprefab)). Not under `Level`: `LevelBoundsTests` requires every collider under `Level` to be a static Obstacle.
-  - **TargetGroup** — targets (see [Targets](#targets-targetprefab-targetgroupprefab)).
+  - **TargetGroup** — prefab instance at (12.16, -0.25): the group of targets (see [Targets](#targets-targetprefab-targetgroupprefab)).
 - **`--- Gameplay ---`**
   - **Player** — prefab instance at the origin.
   - **EnemySpawner** — spawns the enemies on start (see Enemy below).
@@ -355,7 +355,7 @@ Level01: root object `ScoreKeeper` (Functionality group) — `ScoreKeeper` (`sco
 
 ### Targets (Target.prefab, TargetGroup.prefab)
 
-Prefabs only: no targets or groups are placed in Level01.
+Level01 has one `TargetGroup` instance (root object `TargetGroup`, under the `--- Level ---` group), at (12.16, -0.25); its two Target children are at the prefab-local offsets below. No standalone Target instances are placed.
 
 - **Target.prefab** — static level piece; every object on the **`Obstacle`** layer (user layer 6), so enemies steer around it, the spawner avoids it and the tether tip reels back off it. Colliders use the **Bouncy** material. Root `Target` (scale 1): a **Static** Rigidbody2D (so all child colliders belong to it and their collision callbacks reach the root) and the `Target` component, which holds the scores. Children (each with its own collider and `Visual`, a Square sprite):
   - `Frame` at local (0, -0.25) — **non-hittable** (not in the zone list): BoxCollider2D (size 2 x 0.5); `Visual` grey (0.5, 0.5, 0.55) at local (0, 0.375), scale (1, 0.25). Hitting it only bounces.
