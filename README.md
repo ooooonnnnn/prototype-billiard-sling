@@ -53,6 +53,9 @@ Assets/
     Score/ScoreKeeper.cs      score total, top-centre text, spawns a popup per gain
     Score/ScorePopup.cs       score popup: colour by amount (gradient), rise, fade, self-destroy
     Targets/                  Target, TargetGroup
+    BodySling/BodySlingContract.cs   shared contract of the body sling variation: IBodySlingTarget, BodySlingEvents
+    BodySling/BodySlingPlayer.cs     body sling player: walking, drag, launch, flight, enemy hits
+    BodySling/BodySlingAimVisual.cs  aim visuals while dragging
     UI/PlayerSpeedText.cs     bottom-left "Speed: x.x" text (player Rigidbody2D speed)
     SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
     SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
@@ -66,6 +69,7 @@ Assets/
   Prefabs/ScorePopup.prefab      world-space canvas with a legacy Text child, ScorePopup
   Prefabs/Target.prefab          static target: root static Rigidbody2D + zone scores; grey Frame (non-hittable) + green Hittable zone, Obstacle layer
   Prefabs/TargetGroup.prefab     two Target instances, one of them the final target (bonus)
+  Prefabs/BodySling/BodySlingPlayer.prefab  player of the body sling variation
   Prefabs/UI/PlayerSpeedText.prefab  bottom-left legacy Text + PlayerSpeedText; parent it under a Screen Space Overlay canvas
   Prefabs/UI/ControlsGuide.prefab  controls guide text + hint text, for a Screen Space Overlay canvas
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
@@ -401,6 +405,53 @@ Level01 has one `TargetGroup` instance (root object `TargetGroup`, under the `--
 | `fadeBackDuration` | 1 s | Real seconds to fade linearly from `slowTimeScale` back to 1 |
 | `cooldown` | 5 s | Real seconds after time is back to normal before it can be used again |
 
+## Body sling
+
+A variation in which the player launches their own body, ported from the "BODY SLINGSHOT — MOUSE" mode of the HTML build (28 px = 1 unit). It shares no gameplay code with the tether; Level01 doesn't use it.
+
+### Player (BodySlingPlayer.prefab)
+
+Walk toward the cursor; hold LMB and drag to pull the body back, release to launch it the opposite way. A pull-back shorter than `minDrag` does nothing, and the button is ignored during a flight.
+
+- **Prefab**: root (tag `Player`, scale 1) with a kinematic Rigidbody2D, CircleCollider2D (radius 0.5) and `BodySlingPlayer`; child `Visual` (Circle, light blue, sorting order 4); child `AimVisual` with `BodySlingAimVisual` and its three LineRenderers (sorting order 3: above enemies, below the player). The body and collider exclude the `Enemy` layer, so the player never pushes enemies; the global collision matrix is unchanged.
+- **Motion runs in `Update`**, not in the physics step, so the body follows the cursor and launches in the same frame as the input, with no interpolation delay. The result doesn't depend on the frame rate: the flight uses the closed form of the reference's 1/120 s simulation, and walking is substepped at 1/120 s or finer. The script owns the position (moving the transform from outside has no effect while it is enabled) and writes the real velocity to `Rigidbody2D.linearVelocity`.
+- **Walls** (static colliders on the `Obstacle` layer) are found with circle casts, so nothing tunnels. Walking and dragging slide along them; touching one ends a flight. Power comes from the actual pull-back, so a wall that blocks the drag limits it. Don't place the player overlapping a wall.
+- **Hits**: during a flight the path is swept against the `Enemy` layer. Each `IBodySlingTarget` whose `CanBeHit` is true is hit at most once per flight, along the flight direction; the player passes through.
+- `BodySlingEvents.FlightStarted` is raised on each launch. Read-only state: `IsInFlight`, `IsDragging`, `Position`, `Power`, `LaunchDirection`, `Anchor`.
+- Tests drive it with `SetCursorOverride(Vector2?)`, `Press()` and `Release()`.
+
+#### Tunable values (BodySlingPlayer)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `walkSpeed` | 8.571 | Top walking speed, units/s |
+| `walkAcceleration` | 100 | Velocity change per axis, units/s² |
+| `stopDistance` | 0.4286 | No walking within this distance of the cursor |
+| `slowDistance` | 1.607 | Speed ramps up to full over this distance beyond `stopDistance` |
+| `maxDrag` | 2.4107 | Longest pull-back (full power) |
+| `minDrag` | 0.3214 | Shorter pull-backs don't launch |
+| `minLaunchSpeed` / `maxLaunchSpeed` | 22.143 / 56.25 | Launch speed at zero / full power, units/s |
+| `minFlightDuration` / `maxFlightDuration` | 0.39 / 0.45 | Flight time at zero / full power, s |
+| `flightDrag` | 4 | Speed = launch speed x exp(-`flightDrag` x time / duration) |
+| `hitMargin` | 0.071 | Extra reach when testing enemy hits |
+| `minEnemyLaunchSpeed` / `maxEnemyLaunchSpeed` | 19.286 / 43.572 | Speed given to a hit enemy at zero / full power |
+| `minDamage` / `maxDamage` | 7 / 28 | Damage at zero / full power (rounded) |
+| `wallMask` / `enemyMask` | Obstacle / Enemy | Layers that block / can be hit |
+| `worldCamera` | (empty = Camera.main) | Camera used to convert the cursor to world space |
+
+#### Tunable values (BodySlingAimVisual, on `AimVisual`)
+
+Pairs are the values at zero / full power.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `pullColor`, `pullAlpha`, `pullWidth` | #7BEEE9, 0.4 / 0.9, 0.0714 / 0.1786 | Dashed line from the drag start to the player |
+| `dashLength`, `dashGap` | 0.2143, 0.1786 | Dash pattern |
+| `ghostColor`, `ghostAlpha`, `ghostWidth` | #A6FFF1, 0.28 / 0.63, 0.0714 | Player outline at the drag start |
+| `launchColor`, `launchAlpha`, `launchWidth` | #B4FFF0, 0.4 / 0.95, 0.1071 | Line in the launch direction |
+| `launchMinPower` | 0.06 | The launch line is hidden at or below this power |
+| `launchStart`, `launchEnd` | 0.7857, 1.7143 / 3.5714 | Launch line start and end, from the player's centre |
+
 ## UI
 
 ### Player speed text (PlayerSpeedText.prefab)
@@ -445,6 +496,14 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - death is a permanent knock-out (AI off, dark blue tint), ignores further damage, and the enemy is removed after the despawn delay;
 - the enemy reaches the player around an obstacle placed between them, never above max speed;
 - the spawner places N enemies inside its area, clear of obstacles, of each other and of the player.
+
+`BodySlingPlayerTests.cs` (default values, no mouse; targets are a test double of `IBodySlingTarget`):
+
+- the drag follows the cursor offset and clamps at the maximum; a wall blocks it, limits the power and is slid along; a too short drag doesn't launch;
+- at a small, medium and full drag the launch direction, travel and flight time match the HTML build (within 5%);
+- a flight hits each target in reach once with the right direction, speed and damage, ignores one that can't be hit, and passes through;
+- a thin wall ends a full-power flight; a target behind it isn't hit;
+- walking reaches top speed, stops at the stop distance, and slides into and out of a corner.
 
 `PlayerQuickHitTests.cs` (targets are test-only `TestDamageable` objects on the Default layer):
 
