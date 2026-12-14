@@ -58,6 +58,7 @@ Assets/
     SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
     UI/ControlsGuide.cs       Tab toggles the controls guide; shows the "Tab: show controls" hint while it is hidden
   Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
+  Prefabs/BaseLevelObjects.prefab  camera, score keeper and all UI canvases; one instance per level
   Prefabs/ObstacleBox.prefab     gray square (Visual), BoxCollider2D, Obstacle layer (walls + box obstacles)
   Prefabs/ObstacleCircle.prefab  gray circle (Visual), CircleCollider2D, Obstacle layer
   Prefabs/Enemy.prefab           physics + logic on the root, sprite on child "Visual", HealthBar child
@@ -80,8 +81,9 @@ Assets/
 
 Root objects are grouped by empty separator objects named `--- <group> ---` (at the origin, no components). They are flat siblings, not parents: each group's objects follow its separator in this order.
 
-- **`--- Camera & Lighting ---`**
-  - **Main Camera** — orthographic, size 15, at (0, 0, -10). Never moves. Visible area is 30 units tall (about 53.3 x 30 at 16:9). The size is the zoom: a plain camera setting; objects keep their world sizes, so a larger size shows them smaller and the arena bigger.
+- **`--- Base Level Objects ---`**
+  - **BaseLevelObjects** — prefab instance at the origin: the camera, the score keeper and every canvas (see [Base level objects](#base-level-objects-baselevelobjectsprefab)).
+- **`--- Lighting ---`**
   - **Global Light 2D** — from the template.
 - **`--- Level ---`**
   - **Level** — parent of all walls and obstacles (see below).
@@ -91,12 +93,19 @@ Root objects are grouped by empty separator objects named `--- <group> ---` (at 
   - **Player** — prefab instance at the origin.
   - **EnemySpawner** — spawns the enemies on start (see Enemy below).
 - **`--- Functionality ---`** (logic objects without UI)
-  - **ScoreKeeper** — the `ScoreKeeper` component (see [Score](#score)).
   - **SlowMotion** — the `SlowMotion` component (see [Slow motion](#slow-motion-slowmotion-in-level01)).
-- **`--- UI ---`** (every canvas)
-  - **ScoreHUD** — canvas with the score text (top centre).
-  - **SlowMotionCanvas** — canvas with the "slow-mo available" text (top right).
-  - **HUDCanvas** — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080, match 0.5); children are linked prefab instances: `PlayerSpeedText` (bottom left, see [Player speed text](#player-speed-text-playerspeedtextprefab)) and `ControlsGuide` (guide top left, hint top centre, see [Controls guide](#controls-guide-controlsguideprefab)).
+
+### Base level objects (BaseLevelObjects.prefab)
+
+`Assets/Prefabs/BaseLevelObjects.prefab`: the general objects a level needs. Empty root (scale 1, at the origin, no components) with exactly these children:
+
+- **Main Camera** — tag `MainCamera`, orthographic, size 15, at (0, 0, -10), with the AudioListener. Never moves. Visible area is 30 units tall (about 53.3 x 30 at 16:9). The size is the zoom: a plain camera setting; objects keep their world sizes, so a larger size shows them smaller and the arena bigger.
+- **ScoreKeeper** — the `ScoreKeeper` component (see [Score](#score)), wired to `ScoreHUD/ScoreText` inside the prefab.
+- **ScoreHUD** — canvas with the score text (top centre).
+- **SlowMotionCanvas** — canvas with the "slow-mo available" text (top right). Only the text: the `SlowMotion` logic object is not in the prefab.
+- **HUDCanvas** — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080, match 0.5); children are linked prefab instances: `PlayerSpeedText` (bottom left, see [Player speed text](#player-speed-text-playerspeedtextprefab)) and `ControlsGuide` (guide top left, hint top centre, see [Controls guide](#controls-guide-controlsguideprefab)).
+
+To use it in a new scene: delete the scene's default Main Camera, then place one instance at the origin with scale 1. The scene still needs its own Global Light 2D, level and player (tag `Player`, which the speed text looks up). For slow motion, add an object with `SlowMotion`, set its `settings`, and point `availableIndicator` at the instance's `SlowMotionCanvas/SlowMoAvailableText`; without slow motion, deactivate `SlowMotionCanvas` on the instance, since the text is otherwise always shown.
 
 ### Level geometry (Level01)
 
@@ -338,7 +347,7 @@ Scripts in `Assets/Scripts/Score/`:
 - `ScoreKeeper` — subscribes while enabled; `Score` starts at 0, adds each gain, shows the total in its `scoreText` and instantiates `popupPrefab` at the gain's world position (then `Show(amount)`).
 - `ScorePopup` — sets its `text` to the amount, coloured `colorByScore.Evaluate(Min(1, amount / bestScoreForColor))`. It rises linearly from where it was created by `riseDistance` world units over its whole life (`unfadedDuration + fadeTime`), stays fully opaque for `unfadedDuration` seconds, then its alpha goes linearly to 0 over `fadeTime` and it destroys itself. Scaled game time (`Time.deltaTime`).
 
-Level01: root object `ScoreKeeper` (Functionality group) — `ScoreKeeper` (`scoreText` = `ScoreHUD/ScoreText`, `popupPrefab` = ScorePopup.prefab). Root object `ScoreHUD` (UI group) — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080); UI only. Child `ScoreText`: legacy `Text` (built-in LegacyRuntime font, size 56, white, upper centre), anchored top centre, 20 px below the top edge, shows `0` at start. No EventSystem / raycaster (nothing to click).
+In `BaseLevelObjects.prefab` (one instance in Level01): `ScoreKeeper` — `ScoreKeeper` (`scoreText` = `ScoreHUD/ScoreText`, `popupPrefab` = ScorePopup.prefab). `ScoreHUD` — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080); UI only. Child `ScoreText`: legacy `Text` (built-in LegacyRuntime font, size 56, white, upper centre), anchored top centre, 20 px below the top edge, shows `0` at start. No EventSystem / raycaster (nothing to click).
 
 `ScorePopup.prefab`: root `ScorePopup` (RectTransform 300 x 100, scale 0.01 = 3 x 1 world units) with a World Space Canvas (sorting order 10, drawn over the sprites) and `ScorePopup`; child `Text` (legacy Text, LegacyRuntime font, size 64, centred, stretched over the root).
 
@@ -381,7 +390,7 @@ Level01 has one `TargetGroup` instance (root object `TargetGroup`, under the `--
 - `Time.fixedDeltaTime` is scaled with the time scale (`fixed timestep found on Awake * timeScale`, i.e. 0.02 * scale with the project's Fixed Timestep) so physics keeps stepping smoothly in slow motion; it is restored exactly when time is back to normal, and when the component is disabled or destroyed mid-sequence (disabling also makes the ability available again, no cooldown).
 - `TryActivate()` starts it from code (the RMB press calls it); it returns false when not available. `State` (Available / Slow / FadingBack / Cooldown) and `IsAvailable` expose the state.
 - UI: "slow-mo available" in the top right, shown only while the ability is available (hidden while active and during cooldown). `SlowMotion.availableIndicator` points at the text object, which is set active/inactive.
-- Level01 hierarchy: root `SlowMotion` (Functionality group; SlowMotion, `settings` = `Assets/Settings/SlowMotionSettings.asset`, `availableIndicator` = `SlowMotionCanvas/SlowMoAvailableText`). Separate root `SlowMotionCanvas` (UI group; Canvas, Screen Space Overlay; CanvasScaler, scale with screen size, reference 1920 x 1080, match 0.5) > `SlowMoAvailableText` (legacy uGUI `Text`, built-in LegacyRuntime font, size 36, white, upper-right aligned, anchored to the top-right corner at (-24, -16), 400 x 60, no raycast target). No TextMeshPro, no EventSystem (nothing to click).
+- Level01 hierarchy: root `SlowMotion` (Functionality group; SlowMotion, `settings` = `Assets/Settings/SlowMotionSettings.asset`, `availableIndicator` = `BaseLevelObjects/SlowMotionCanvas/SlowMoAvailableText`). `SlowMotionCanvas`, in the `BaseLevelObjects` instance (Canvas, Screen Space Overlay; CanvasScaler, scale with screen size, reference 1920 x 1080, match 0.5) > `SlowMoAvailableText` (legacy uGUI `Text`, built-in LegacyRuntime font, size 36, white, upper-right aligned, anchored to the top-right corner at (-24, -16), 400 x 60, no raycast target). No TextMeshPro, no EventSystem (nothing to click).
 
 #### Tunable values (SlowMotionSettings.asset; Assets > Create > Billiard Sling > Slow Motion Settings)
 
@@ -400,7 +409,7 @@ Level01 has one `TargetGroup` instance (root object `TargetGroup`, under the `--
 
 `Assets/Prefabs/UI/PlayerSpeedText.prefab`: one object — RectTransform anchored and pivoted bottom-left, at (20, 20) (20 px margin), 400 x 50; legacy `Text` (built-in LegacyRuntime font, size 32, white, lower left, overflow on, not a raycast target, shows `Speed: 0.0`) and `PlayerSpeedText` (`text` = that Text, `body` empty).
 
-Placement: a child of any Screen Space Overlay canvas (CanvasScaler 1920 x 1080); it sits in the canvas's bottom-left corner. In Level01: instance under `HUDCanvas`.
+Placement: a child of any Screen Space Overlay canvas (CanvasScaler 1920 x 1080); it sits in the canvas's bottom-left corner. In Level01: instance under `BaseLevelObjects/HUDCanvas`.
 
 ### Controls guide (ControlsGuide.prefab)
 
@@ -408,7 +417,7 @@ Placement: a child of any Screen Space Overlay canvas (CanvasScaler 1920 x 1080)
 - `Assets/Prefabs/UI/ControlsGuide.prefab` has no Canvas of its own: place it under a Screen Space Overlay canvas (CanvasScaler 1920 x 1080). Root `ControlsGuide`: RectTransform stretched over the whole canvas, `ControlsGuide` component. Children (legacy uGUI `Text`, built-in LegacyRuntime font, white, no raycast target, overflow on):
   - `Guide` — size 30, upper-left aligned, anchored to the top-left corner at (24, -16), 600 x 240. Text: "Controls", "Mouse position: move", "Hold LMB: tether / swing", "Release LMB: reel back / throw", "RMB: slow motion", "Tab: hide this guide".
   - `Hint` — "Tab: show controls", size 28, upper centre aligned, anchored top centre at (0, -100), 400 x 40: just below the score text (top centre, 20 px down, 80 high). Inactive in the prefab.
-- In Level01: instance under `HUDCanvas`.
+- In Level01: instance under `BaseLevelObjects/HUDCanvas`.
 
 ## Tests
 
