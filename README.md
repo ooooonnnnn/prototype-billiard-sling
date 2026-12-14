@@ -14,6 +14,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 - **Score** — starts at 0, shown as a number at the top centre of the screen. A damaging sling hit (any slung or thrown body: enemy or inanimate grabbable) on a living enemy scores 5; a hit that kills it scores 15 (5 + 10, one gain). A number pops up where it happened, coloured by the amount, rises and fades out. See [Score](#score).
 - **Inanimate grabbables** — four ochre squares placed in Level01. Always grabbable by the tether; they deal the same momentum-based damage as a slung enemy (while held and after a fast throw), but have no health, no AI and no throw effect.
 - **Targets** (prefabs only, none placed in Level01 yet) — static level pieces with a green hittable zone and a grey non-hittable frame. Hitting a hittable zone with a damaging projectile (any slung/thrown body, while it would deal damage) scores that zone's value (set per zone on the target's root); the frame only bounces. A **target group** holds several targets, one of them the final target, which scores extra points. Score is raised through `ScoreEvents`.
+- **Controls guide** — a list of the controls in the top left, visible at start; Tab hides / shows it. While it is hidden, "Tab: show controls" is shown at the top centre, below the score (see [Controls guide](#controls-guide-controlsguideprefab)).
 - **Slow motion** — RMB slows time to a fraction of normal speed at once, keeps it slow for a while, fades back to normal speed, then the ability cools down. "slow-mo available" is shown in the top right while it can be used (see [Slow motion](#slow-motion-slowmotion-in-level01)).
 
 ## Controls
@@ -24,6 +25,7 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 | Hold LMB | Shoot the tether at the auto-aimed target (no enemies and nothing to grab = toward the cursor); while attached, swing the target by moving |
 | Release LMB | Reel the tether back, or throw the attached target |
 | Right mouse button | Slow motion (when "slow-mo available" is shown) |
+| Tab | Show / hide the controls guide (visible at start; while hidden, "Tab: show controls" is shown below the score) |
 
 HUD: the score at the top centre of the screen.
 
@@ -53,6 +55,7 @@ Assets/
     Targets/                  Target, TargetGroup
     SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
     SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
+    UI/ControlsGuide.cs       Tab toggles the controls guide; shows the "Tab: show controls" hint while it is hidden
   Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
   Prefabs/ObstacleBox.prefab     gray square (Visual), BoxCollider2D, Obstacle layer (walls + box obstacles)
   Prefabs/ObstacleCircle.prefab  gray circle (Visual), CircleCollider2D, Obstacle layer
@@ -61,6 +64,7 @@ Assets/
   Prefabs/ScorePopup.prefab      world-space canvas with a legacy Text child, ScorePopup
   Prefabs/Target.prefab          static target: root static Rigidbody2D + zone scores; grey Frame (non-hittable) + green Hittable zone, Obstacle layer
   Prefabs/TargetGroup.prefab     two Target instances, one of them the final target (bonus)
+  Prefabs/UI/ControlsGuide.prefab  controls guide text + hint text, for a Screen Space Overlay canvas
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
@@ -375,6 +379,14 @@ Prefabs only: no targets or groups are placed in Level01.
 | `fadeBackDuration` | 1 s | Real seconds to fade linearly from `slowTimeScale` back to 1 |
 | `cooldown` | 5 s | Real seconds after time is back to normal before it can be used again |
 
+### Controls guide (ControlsGuide.prefab)
+
+- `ControlsGuide` (root component): Tab (`Keyboard.current.tabKey`) calls `Toggle()`. It starts visible (`IsVisible` true). `SetVisible(bool)` / `Toggle()` set the `guide` object active while visible and the `hint` object active while hidden.
+- `Assets/Prefabs/UI/ControlsGuide.prefab` has no Canvas of its own: place it under a Screen Space Overlay canvas (CanvasScaler 1920 x 1080). Root `ControlsGuide`: RectTransform stretched over the whole canvas, `ControlsGuide` component. Children (legacy uGUI `Text`, built-in LegacyRuntime font, white, no raycast target, overflow on):
+  - `Guide` — size 30, upper-left aligned, anchored to the top-left corner at (24, -16), 600 x 240. Text: "Controls", "Mouse position: move", "Hold LMB: tether / swing", "Release LMB: reel back / throw", "RMB: slow motion", "Tab: hide this guide".
+  - `Hint` — "Tab: show controls", size 28, upper centre aligned, anchored top centre at (0, -100), 400 x 40: just below the score text (top centre, 20 px down, 80 high). Inactive in the prefab.
+- Not placed in Level01 by this change.
+
 ## Tests
 
 PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > PlayMode).
@@ -470,6 +482,11 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - rule 5: nothing at all aims at the (injected) cursor point and the tether fires toward it;
 - pressing at the chosen point grabs that grabbable;
 - the static rules on plain lists, incl. a target exactly at `maxDistance` counting as in range.
+
+`ControlsGuideTests.cs` (an instance of ControlsGuide.prefab under a Screen Space Overlay canvas built in code):
+
+- starts with the guide visible and the hint hidden;
+- `Toggle()` hides the guide and shows the hint; toggling again restores both.
 
 `SlowMotionTests.cs` (a `SlowMotion` built in code with its own `SlowMotionSettings` instance: factor 0.25, 1 s slow, 1 s fade, 1 s cooldown; `Time.timeScale` / `fixedDeltaTime` restored in TearDown):
 
