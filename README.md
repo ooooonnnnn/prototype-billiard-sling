@@ -93,9 +93,10 @@ Root objects are grouped by empty separator objects named `--- <group> ---` (at 
 - **`--- Functionality ---`** (logic objects without UI)
   - **ScoreKeeper** — the `ScoreKeeper` component (see [Score](#score)).
   - **SlowMotion** — the `SlowMotion` component (see [Slow motion](#slow-motion-slowmotion-in-level01)).
-- **`--- UI ---`** (every canvas; one root canvas per HUD element, placed at the end of this group)
+- **`--- UI ---`** (every canvas)
   - **ScoreHUD** — canvas with the score text (top centre).
   - **SlowMotionCanvas** — canvas with the "slow-mo available" text (top right).
+  - **HUDCanvas** — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080, match 0.5); children are linked prefab instances: `PlayerSpeedText` (bottom left, see [Player speed text](#player-speed-text-playerspeedtextprefab)) and `ControlsGuide` (guide top left, hint top centre, see [Controls guide](#controls-guide-controlsguideprefab)).
 
 ### Level geometry (Level01)
 
@@ -399,7 +400,7 @@ Prefabs only: no targets or groups are placed in Level01.
 
 `Assets/Prefabs/UI/PlayerSpeedText.prefab`: one object — RectTransform anchored and pivoted bottom-left, at (20, 20) (20 px margin), 400 x 50; legacy `Text` (built-in LegacyRuntime font, size 32, white, lower left, overflow on, not a raycast target, shows `Speed: 0.0`) and `PlayerSpeedText` (`text` = that Text, `body` empty).
 
-Placement: drop the prefab as a child of any Screen Space Overlay canvas (e.g. the scene's UI canvas, CanvasScaler 1920 x 1080); it sits in the canvas's bottom-left corner. It is not placed in Level01 by this change.
+Placement: a child of any Screen Space Overlay canvas (CanvasScaler 1920 x 1080); it sits in the canvas's bottom-left corner. In Level01: instance under `HUDCanvas`.
 
 ### Controls guide (ControlsGuide.prefab)
 
@@ -407,7 +408,7 @@ Placement: drop the prefab as a child of any Screen Space Overlay canvas (e.g. t
 - `Assets/Prefabs/UI/ControlsGuide.prefab` has no Canvas of its own: place it under a Screen Space Overlay canvas (CanvasScaler 1920 x 1080). Root `ControlsGuide`: RectTransform stretched over the whole canvas, `ControlsGuide` component. Children (legacy uGUI `Text`, built-in LegacyRuntime font, white, no raycast target, overflow on):
   - `Guide` — size 30, upper-left aligned, anchored to the top-left corner at (24, -16), 600 x 240. Text: "Controls", "Mouse position: move", "Hold LMB: tether / swing", "Release LMB: reel back / throw", "RMB: slow motion", "Tab: hide this guide".
   - `Hint` — "Tab: show controls", size 28, upper centre aligned, anchored top centre at (0, -100), 400 x 40: just below the score text (top centre, 20 px down, 80 high). Inactive in the prefab.
-- Not placed in Level01 by this change.
+- In Level01: instance under `HUDCanvas`.
 
 ## Tests
 
