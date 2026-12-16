@@ -10,6 +10,7 @@ namespace BilliardSling
     public class BodySlingAimVisual : MonoBehaviour
     {
         private const int GhostPoints = 48;
+        private const float LinearBlendExponent = 1.5f;
 
         [SerializeField] private BodySlingPlayer player;
 
@@ -17,7 +18,7 @@ namespace BilliardSling
         [Tooltip("One dash; copies of it are made as needed.")]
         [SerializeField] private LineRenderer dash;
         [SerializeField] private Color pullColor = new Color(123f / 255f, 238f / 255f, 233f / 255f, 1f);
-        [Tooltip("Opacity at zero (x) and full (y) power.")]
+        [Tooltip("Opacity at zero (x) and full (y) power (as perceived, in gamma space).")]
         [SerializeField] private Vector2 pullAlpha = new Vector2(0.4f, 0.9f);
         [Tooltip("Width at zero (x) and full (y) power.")]
         [SerializeField] private Vector2 pullWidth = new Vector2(0.0714f, 0.1786f);
@@ -27,12 +28,14 @@ namespace BilliardSling
         [Header("Ghost at the drag start")]
         [SerializeField] private LineRenderer ghost;
         [SerializeField] private Color ghostColor = new Color(166f / 255f, 1f, 241f / 255f, 1f);
+        [Tooltip("Opacity at zero (x) and full (y) power (as perceived, in gamma space).")]
         [SerializeField] private Vector2 ghostAlpha = new Vector2(0.28f, 0.63f);
         [SerializeField, Min(0f)] private float ghostWidth = 0.0714f;
 
         [Header("Launch direction line")]
         [SerializeField] private LineRenderer launchLine;
         [SerializeField] private Color launchColor = new Color(180f / 255f, 1f, 240f / 255f, 1f);
+        [Tooltip("Opacity at zero (x) and full (y) power (as perceived, in gamma space).")]
         [SerializeField] private Vector2 launchAlpha = new Vector2(0.4f, 0.95f);
         [SerializeField, Min(0f)] private float launchWidth = 0.1071f;
         [Tooltip("Hidden at or below this power.")]
@@ -129,9 +132,14 @@ namespace BilliardSling
             line.SetPosition(1, to);
         }
 
+        /// <summary>
+        /// The alphas are meant for blending in gamma space, like the reference; this project blends in
+        /// linear space, where they would look more opaque. Same correction as <see cref="ComboCounter"/>,
+        /// with the exponent that fits these colours and higher alphas on the arena's background.
+        /// </summary>
         private static void SetStyle(LineRenderer line, Color color, float alpha, float width)
         {
-            color.a = alpha;
+            color.a = Mathf.Pow(alpha, LinearBlendExponent);
             line.startColor = line.endColor = color;
             line.startWidth = line.endWidth = width;
         }
