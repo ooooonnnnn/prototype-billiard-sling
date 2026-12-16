@@ -8,11 +8,13 @@ namespace BilliardSling
     /// or by another launched enemy, bounces off walls and knocks other enemies into chains.
     ///
     /// The motion is a custom simulation (a port of the reference game), not physics-engine contact
-    /// response. Once per FixedUpdate all enemies are advanced together in steps of at most
-    /// <see cref="MaxStep"/> seconds and <see cref="MaxMovePerRadius"/> radii, each step resolving
-    /// overlaps with Obstacle colliders and other enemies, so nothing can be skipped. The kinematic
-    /// Rigidbody2D then follows with MovePosition, which gives interpolated rendering.
+    /// response. Once per frame, after the player's Update, all enemies are advanced together in steps
+    /// of at most <see cref="MaxStep"/> seconds and <see cref="MaxMovePerRadius"/> radii, each step
+    /// resolving overlaps with Obstacle colliders and other enemies, so nothing can be skipped and the
+    /// result doesn't depend on the frame rate. A hit is therefore visible in the frame it happens.
+    /// The kinematic Rigidbody2D only carries the collider along for queries.
     /// </summary>
+    [DefaultExecutionOrder(10)]
     [RequireComponent(typeof(Rigidbody2D), typeof(CircleCollider2D), typeof(Health))]
     public class BodySlingEnemy : MonoBehaviour, IBodySlingTarget
     {
@@ -34,7 +36,7 @@ namespace BilliardSling
         private static ContactFilter2D wallFilter;
         private static Transform player;
         private static float clock;
-        private static float lastTickTime = -1f;
+        private static int lastTickFrame = -1;
 
         [Tooltip("Shared tunables.")]
         [SerializeField] private BodySlingEnemySettings settings;
@@ -49,7 +51,6 @@ namespace BilliardSling
         [SerializeField] private GameObject healthBar;
 
         private readonly Dictionary<BodySlingEnemy, float> pairReadyTimes = new Dictionary<BodySlingEnemy, float>();
-        private Rigidbody2D body;
         private CircleCollider2D circle;
         private Health health;
 
@@ -99,12 +100,11 @@ namespace BilliardSling
             active.Clear();
             player = null;
             clock = 0f;
-            lastTickTime = -1f;
+            lastTickFrame = -1;
         }
 
         private void Awake()
         {
-            body = GetComponent<Rigidbody2D>();
             circle = GetComponent<CircleCollider2D>();
             health = GetComponent<Health>();
             health.Damaged += OnDamaged;
@@ -127,13 +127,13 @@ namespace BilliardSling
 
         // ---------- simulation ----------
 
-        /// <summary>Whichever enemy comes first in a fixed step advances all of them.</summary>
-        private void FixedUpdate()
+        /// <summary>Whichever enemy comes first in a frame advances all of them.</summary>
+        private void Update()
         {
-            if (lastTickTime == Time.fixedTime)
+            if (lastTickFrame == Time.frameCount || Time.deltaTime <= 0f)
                 return;
-            lastTickTime = Time.fixedTime;
-            TickAll(Time.fixedDeltaTime);
+            lastTickFrame = Time.frameCount;
+            TickAll(Time.deltaTime);
         }
 
         private static void TickAll(float duration)
@@ -150,7 +150,8 @@ namespace BilliardSling
                 StepAll(duration / steps);
 
             foreach (BodySlingEnemy enemy in active)
-                enemy.body.MovePosition(enemy.position);
+                enemy.transform.position = enemy.position;
+            Physics2D.SyncTransforms();
         }
 
         private static void StepAll(float dt)
@@ -294,7 +295,8 @@ namespace BilliardSling
             }
 
             // The centre itself is inside the wall (steps are too short for that, but it can be placed there).
-            ColliderDistance2D overlap = circle.Distance(position, 0f, wall);
+            ColliderDistance2D overlap = circle.Distance(position, 0f, wall,
+                wall.transform.position, wall.transform.eulerAngles.z);
             normal = -overlap.normal;
             penetration = -overlap.distance;
             return overlap.isValid && penetration > 0f;

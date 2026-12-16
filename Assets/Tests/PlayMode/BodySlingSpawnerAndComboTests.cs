@@ -15,9 +15,13 @@ namespace BilliardSling.Tests
         private static readonly Vector2 Origin = new Vector2(1000f, 1000f);
         private readonly List<GameObject> created = new List<GameObject>();
 
+        [SetUp]
+        public void SetUp() => Time.captureDeltaTime = 0.02f; // every frame advances the game by exactly this
+
         [TearDown]
         public void TearDown()
         {
+            Time.captureDeltaTime = 0f;
             foreach (GameObject go in created)
                 if (go != null)
                     Object.DestroyImmediate(go);
@@ -60,6 +64,8 @@ namespace BilliardSling.Tests
             return counter;
         }
 
+        private static float ShownAlpha(ComboCounter counter) => Mathf.LinearToGammaSpace(FillOf(counter).color.a);
+
         private static Text FillOf(ComboCounter counter) =>
             counter.transform.Find("Canvas/Number/Fill").GetComponent<Text>();
 
@@ -96,13 +102,13 @@ namespace BilliardSling.Tests
             // Launched too slowly to fly: they stop and disappear in the next step.
             foreach (BodySlingEnemy enemy in enemies)
                 enemy.HitByBody(Vector2.right, 0.1f, 100f);
-            yield return new WaitForFixedUpdate();
+            yield return null;
             Assert.AreEqual(0, spawner.AliveCount);
 
             var counts = new List<int> { 0 };
             for (int i = 0; i < 75; i++)
             {
-                yield return new WaitForFixedUpdate();
+                yield return null;
                 if (spawner.AliveCount != counts[counts.Count - 1])
                     counts.Add(spawner.AliveCount);
             }
@@ -128,17 +134,17 @@ namespace BilliardSling.Tests
 
             yield return new WaitForSeconds(0.35f);
             Assert.IsTrue(counter.IsChainActive, "the player may still be flying");
-            Assert.AreEqual(0.18f, FillOf(counter).color.a, 0.001f, "base alpha once the pulse is over");
+            Assert.AreEqual(0.18f, ShownAlpha(counter), 0.005f, "base alpha once the pulse is over");
             yield return new WaitForSeconds(0.2f);
             Assert.IsFalse(counter.IsChainActive);
             BodySlingEvents.RaiseBounced();
             Assert.AreEqual(2, counter.Count, "a bounce after the end doesn't count");
 
             yield return new WaitForSeconds(0.7f);
-            Assert.AreEqual(0.18f, FillOf(counter).color.a, 0.001f, "stays for a second");
+            Assert.AreEqual(0.18f, ShownAlpha(counter), 0.005f, "stays for a second");
             yield return new WaitForSeconds(0.6f);
             Assert.IsTrue(counter.IsVisible);
-            Assert.Less(FillOf(counter).color.a, 0.17f, "fading");
+            Assert.Less(ShownAlpha(counter), 0.17f, "fading");
             yield return new WaitForSeconds(0.5f);
             Assert.IsFalse(counter.IsVisible);
         }

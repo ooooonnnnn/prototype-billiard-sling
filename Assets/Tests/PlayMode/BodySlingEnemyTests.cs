@@ -24,12 +24,12 @@ namespace BilliardSling.Tests
         private readonly List<(int amount, Vector2 position)> gained = new List<(int, Vector2)>();
         private BodySlingEnemySettings stillSettings;
         private int bounces;
-        private float originalFixedDeltaTime;
+        private const float FrameTime = 0.02f;
 
         [SetUp]
         public void SetUp()
         {
-            originalFixedDeltaTime = Time.fixedDeltaTime;
+            Time.captureDeltaTime = FrameTime; // every frame advances the game by exactly this
             gained.Clear();
             bounces = 0;
             stillSettings = null;
@@ -40,7 +40,7 @@ namespace BilliardSling.Tests
         [TearDown]
         public void TearDown()
         {
-            Time.fixedDeltaTime = originalFixedDeltaTime;
+            Time.captureDeltaTime = 0f;
             ScoreEvents.ScoreGained -= OnScoreGained;
             BodySlingEvents.Bounced -= OnBounced;
             foreach (Object item in created)
@@ -90,21 +90,21 @@ namespace BilliardSling.Tests
         private static float SpeedAfter(float launchSpeed, float distance) =>
             Mathf.Sqrt(launchSpeed * launchSpeed - 2f * Deceleration * distance / SpeedFactor);
 
-        private static IEnumerator Steps(int count)
+        private static IEnumerator Frames(int count)
         {
             for (int i = 0; i < count; i++)
-                yield return new WaitForFixedUpdate();
+                yield return null;
         }
 
         // ---------- tests ----------
 
         [UnityTest]
-        public IEnumerator Launch_DistanceAndDurationMatchSpec_AtAnyPhysicsRate()
+        public IEnumerator Launch_DistanceAndDurationMatchSpec_AtAnyFrameRate()
         {
-            foreach ((float speed, float step) in new[] { (15f, 0.02f), (30.5f, 0.02f), (30.5f, 0.01f) })
+            foreach ((float speed, float step) in new[] { (15f, 0.02f), (30.5f, 0.02f), (30.5f, 1f / 144f), (30.5f, 1f / 20f) })
             {
-                Time.fixedDeltaTime = step;
-                yield return Steps(2);
+                Time.captureDeltaTime = step;
+                yield return Frames(2);
                 BodySlingEnemy enemy = Spawn(Vector2.zero);
                 enemy.HitByBody(Vector2.right, speed, 0f);
 
@@ -113,7 +113,7 @@ namespace BilliardSling.Tests
                 Vector2 previous = enemy.Position;
                 while (enemy.State == EnemyState.Launched && elapsed < 5f)
                 {
-                    yield return new WaitForFixedUpdate();
+                    yield return null;
                     elapsed += step;
                     topSpeed = Mathf.Max(topSpeed, (enemy.Position.x - previous.x) / step);
                     previous = enemy.Position;
@@ -126,11 +126,11 @@ namespace BilliardSling.Tests
                           $"time {elapsed:F2} (spec {expectedTime:F3}), visible top speed {topSpeed:F2}");
                 Assert.AreEqual(expectedDistance, distance, 0.12f);
                 Assert.AreEqual(expectedTime, elapsed, step + 0.001f);
-                Assert.AreEqual(speed * SpeedFactor, topSpeed, 0.2f);
+                Assert.AreEqual(speed * SpeedFactor, topSpeed, 0.1f + SpeedFactor * Deceleration * step);
                 Assert.AreEqual(Origin.y, enemy.Position.y, 0.001f);
                 Assert.AreEqual(EnemyState.Stagger, enemy.State);
 
-                yield return Steps(Mathf.CeilToInt(0.45f / step) + 1);
+                yield return Frames(Mathf.CeilToInt(0.45f / step) + 1);
                 Assert.AreEqual(EnemyState.Wander, enemy.State);
                 Object.DestroyImmediate(enemy.gameObject);
             }
@@ -141,13 +141,13 @@ namespace BilliardSling.Tests
         {
             CreateWall(new Vector2(4f, 0f), new Vector2(1f, 30f));
             BodySlingEnemy enemy = Spawn(Vector2.zero);
-            enemy.HitByBody(new Vector2(1f, 1f), 15f, 0f);
+            enemy.HitByBody(new Vector2(1f, 1f), 20f, 0f);
 
             Vector2 before = enemy.Velocity;
             for (int i = 0; i < 50 && enemy.Velocity.x > 0f; i++)
             {
                 before = enemy.Velocity;
-                yield return new WaitForFixedUpdate();
+                yield return null;
             }
 
             Debug.Log($"wall: {before} -> {enemy.Velocity}");
@@ -174,7 +174,7 @@ namespace BilliardSling.Tests
                 float furthest = float.MinValue;
                 for (int step = 0; step < 30; step++)
                 {
-                    yield return new WaitForFixedUpdate();
+                    yield return null;
                     furthest = Mathf.Max(furthest, enemy.Position.x - Origin.x);
                 }
                 Assert.LessOrEqual(furthest, 8f - 0.025f - 0.5f + 0.01f);
@@ -193,7 +193,7 @@ namespace BilliardSling.Tests
             BodySlingEnemy target = Spawn(new Vector2(4f, 0f));
             attacker.HitByBody(Vector2.right, 16f, 0f);
             for (int i = 0; i < 50 && target.State != EnemyState.Launched; i++)
-                yield return new WaitForFixedUpdate();
+                yield return null;
 
             float impactSpeed = SpeedAfter(16f, 3f);
             Debug.Log($"head-on at {impactSpeed:F2} (hit tier): target {target.Velocity.x:F2} (spec {impactSpeed * 0.8625f:F2}), " +
@@ -221,7 +221,7 @@ namespace BilliardSling.Tests
             bool lastLaunched = false;
             for (int step = 0; step < 40; step++)
             {
-                yield return new WaitForFixedUpdate();
+                yield return null;
                 for (int i = 0; i < enemies.Length; i++)
                     if (enemies[i] != null && enemies[i].State == EnemyState.Launched)
                         depths[i] = Mathf.Max(depths[i], enemies[i].ChainDepth);
@@ -249,13 +249,13 @@ namespace BilliardSling.Tests
             Assert.AreEqual(15, gained[0].amount);
 
             for (int i = 0; i < 50 && gained.Count < 2; i++)
-                yield return new WaitForFixedUpdate();
+                yield return null;
             Assert.AreEqual(5, gained[1].amount, "the corpse still damages others");
             Assert.AreEqual(7f, HealthOf(target), 0.001f);
             Assert.IsTrue(corpse != null && corpse.State == EnemyState.Launched);
 
             for (int i = 0; i < 100 && corpse != null; i++)
-                yield return new WaitForFixedUpdate();
+                yield return null;
             yield return null;
             Assert.IsTrue(corpse == null, "removed once it stopped");
         }
@@ -271,7 +271,8 @@ namespace BilliardSling.Tests
             var body = other.AddComponent<Rigidbody2D>();
             body.gravityScale = 0f;
             other.AddComponent<CircleCollider2D>().radius = 0.5f;
-            yield return Steps(5);
+            yield return Frames(5);
+            yield return new WaitForFixedUpdate();
 
             Assert.IsFalse(bar.activeSelf);
             Assert.AreEqual(Origin.x + 0.3f, body.position.x, 0.001f, "walks freely through enemies");

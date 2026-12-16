@@ -66,9 +66,9 @@ namespace BilliardSling
 
         private void Start() => Spawn(targetCount);
 
-        private void FixedUpdate()
+        private void Update()
         {
-            refillTimer += Time.fixedDeltaTime;
+            refillTimer += Time.deltaTime;
             if (refillTimer < refillInterval)
                 return;
             refillTimer -= refillInterval;

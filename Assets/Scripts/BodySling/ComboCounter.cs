@@ -10,6 +10,7 @@ namespace BilliardSling
     /// <see cref="endHold"/> seconds and fades out. Each bounce pulses it, long chains make it grow
     /// and tremble. The number's local units are reference pixels (28 per world unit).
     /// </summary>
+    [DefaultExecutionOrder(20)] // after the player and the enemies, so a hit on a flight's last frame still counts
     public class ComboCounter : MonoBehaviour
     {
         private const int MaxGrowthBounces = 35;
@@ -19,7 +20,9 @@ namespace BilliardSling
         [SerializeField] private RectTransform number;
         [Tooltip("The number itself.")]
         [SerializeField] private Text fill;
-        [Tooltip("Same text with an Outline effect, drawn only around the number (stencil).")]
+        [Tooltip("Same text, invisible: marks the number's inside so that the outline stays out of it (stencil).")]
+        [SerializeField] private Text mask;
+        [Tooltip("Same text with an Outline effect, drawn only around the number.")]
         [SerializeField] private Text outline;
 
         [Header("Chain")]
@@ -35,9 +38,9 @@ namespace BilliardSling
         [SerializeField] private Color chainColor = new Color32(0xb4, 0xf7, 0xe6, 0xff);
         [Tooltip("Number colour once the chain has ended (its alpha is ignored).")]
         [SerializeField] private Color endColor = Color.white;
-        [Tooltip("Number alpha: x = base, y = added by a pulse, z = added by the flash when the chain ends.")]
+        [Tooltip("Number alpha: x = base, y = added by a pulse, z = added by the flash when the chain ends (as perceived, in gamma space).")]
         [SerializeField] private Vector3 fillAlpha = new Vector3(0.18f, 0.13f, 0.70f);
-        [Tooltip("Outline alpha: x = base, y = added by a pulse, z = added by the flash when the chain ends.")]
+        [Tooltip("Outline alpha: x = base, y = added by a pulse, z = added by the flash when the chain ends (as perceived, in gamma space).")]
         [SerializeField] private Vector3 outlineAlpha = new Vector3(0.14f, 0.16f, 0.30f);
         [Tooltip("Seconds a bounce's pulse lasts.")]
         [SerializeField, Min(0.01f)] private float pulseTime = 0.22f;
@@ -83,7 +86,7 @@ namespace BilliardSling
                 return;
             Count++;
             lastBounceTime = Time.time;
-            fill.text = outline.text = Count.ToString();
+            fill.text = mask.text = outline.text = Count.ToString();
             number.gameObject.SetActive(true);
         }
 
@@ -95,8 +98,7 @@ namespace BilliardSling
 
         private void Update()
         {
-            // One physics step of slack: a flight's last hit can land in the step that completes it.
-            bool flightOver = Time.time >= flightStartTime + maxFlightTime + Time.fixedDeltaTime;
+            bool flightOver = Time.time >= flightStartTime + maxFlightTime;
             if (IsChainActive && flightOver && !BodySlingEnemy.AnyLaunched)
             {
                 IsChainActive = false;
@@ -137,9 +139,13 @@ namespace BilliardSling
 
         private static float Square(float value) => value * value;
 
+        /// <summary>
+        /// The alphas are meant for blending in gamma space, like the reference; this project blends in
+        /// linear space, where the same alpha would look much brighter on the dark background.
+        /// </summary>
         private static Color WithAlpha(Color color, float alpha)
         {
-            color.a = alpha;
+            color.a = Mathf.GammaToLinearSpace(alpha);
             return color;
         }
     }
