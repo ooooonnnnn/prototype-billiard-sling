@@ -19,6 +19,8 @@ Single-screen levels, fixed camera, physics-driven (Rigidbody2D) characters, pla
 
 ## Controls
 
+Level01 (for the BodySling scene see [Scene: BodySling](#scene-bodysling)):
+
 | Input | Action |
 |---|---|
 | Mouse position | Player moves toward the point under the cursor |
@@ -33,7 +35,8 @@ HUD: the score at the top centre of the screen.
 
 ```
 Assets/
-  Scenes/Level01.unity        the only scene (only entry in Build Settings)
+  Scenes/Level01.unity        tether level (first in the Build Settings scene list)
+  Scenes/BodySling.unity      body sling variation (second in the list)
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Player/PlayerMovement.cs  cursor-following steering on the player's Rigidbody2D
@@ -414,6 +417,27 @@ Level01 has one `TargetGroup` instance (root object `TargetGroup`, under the `--
 ## Body sling
 
 A variation in which the player launches their own body, ported from the "BODY SLINGSHOT — MOUSE" mode of the HTML build (28 px = 1 unit). It shares no gameplay code with the tether; Level01 doesn't use it.
+
+### Scene: BodySling
+
+`Assets/Scenes/BodySling.unity`, second in the Build Settings list (a build starts in Level01; nothing in the game switches scenes, so open it in the Editor to play it).
+
+Controls: the player walks toward the cursor; hold LMB and drag back to aim, release to launch; Tab hides / shows the guide.
+
+Same separator convention as Level01:
+
+- **`--- Base Level Objects ---`**
+  - **BaseLevelObjects** — instance of the [prefab](#base-level-objects-baselevelobjectsprefab) with three overrides: Main Camera orthographic size 11.43 (the reference's on-screen scale), `SlowMotionCanvas` inactive, and this scene's controls in the `ControlsGuide`'s `Guide` text.
+- **`--- Lighting ---`**
+  - **Global Light 2D** — same as Level01's.
+- **`--- Level ---`**
+  - **Level** — parent of `Wall_Top`, `Wall_Bottom`, `Wall_Left`, `Wall_Right`: ObstacleBox instances 0.5 thick whose inner edges enclose 31.43 x 19.29 centred at the origin. If you change it, also change the spawner's `arenaSize`.
+- **`--- Gameplay ---`**
+  - **BodySlingPlayer** — prefab instance at the origin.
+  - **BodySlingEnemySpawner** — the spawner with its default values.
+  - **ComboCounter** — prefab instance at the arena's centre.
+
+Unlike Level01 it has no tether, slow motion, obstacles, targets or grabbables, and the arena is smaller than the camera view, with empty space around the walls.
 
 ### Player (BodySlingPlayer.prefab)
 
