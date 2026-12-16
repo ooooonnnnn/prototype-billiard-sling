@@ -64,7 +64,7 @@ namespace BilliardSling.Tests
             return counter;
         }
 
-        private static float ShownAlpha(ComboCounter counter) => Mathf.LinearToGammaSpace(FillOf(counter).color.a);
+        private static float ShownAlpha(ComboCounter counter) => Mathf.Pow(FillOf(counter).color.a, 1f / 1.8f);
 
         private static Text FillOf(ComboCounter counter) =>
             counter.transform.Find("Canvas/Number/Fill").GetComponent<Text>();

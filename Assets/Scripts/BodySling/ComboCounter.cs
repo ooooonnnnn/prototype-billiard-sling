@@ -15,6 +15,7 @@ namespace BilliardSling
     {
         private const int MaxGrowthBounces = 35;
         private const float FlashShareOfFade = 0.30f;
+        private const float LinearBlendExponent = 1.8f;
 
         [Tooltip("Object moved (tremble) and scaled (pulse, growth); hidden while there is nothing to show.")]
         [SerializeField] private RectTransform number;
@@ -141,11 +142,12 @@ namespace BilliardSling
 
         /// <summary>
         /// The alphas are meant for blending in gamma space, like the reference; this project blends in
-        /// linear space, where the same alpha would look much brighter on the dark background.
+        /// linear space, where the same alpha would look much brighter on a dark background. The exponent
+        /// reproduces the reference's brightness there to within a few percent.
         /// </summary>
         private static Color WithAlpha(Color color, float alpha)
         {
-            color.a = Mathf.GammaToLinearSpace(alpha);
+            color.a = Mathf.Pow(alpha, LinearBlendExponent);
             return color;
         }
     }
