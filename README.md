@@ -53,6 +53,10 @@ Assets/
     Score/ScoreKeeper.cs      score total, top-centre text, spawns a popup per gain
     Score/ScorePopup.cs       score popup: colour by amount (gradient), rise, fade, self-destroy
     Targets/                  Target, TargetGroup
+    BodySling/BodySlingEnemy.cs         body sling enemy: wander, launch simulation, impacts, damage
+    BodySling/BodySlingEnemySettings.cs ScriptableObject with the tunables shared by those enemies
+    BodySling/BodySlingEnemySpawner.cs  keeps 20 of them alive
+    BodySling/ComboCounter.cs           bounce counter behind the action
     UI/PlayerSpeedText.cs     bottom-left "Speed: x.x" text (player Rigidbody2D speed)
     SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
     SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
@@ -67,6 +71,8 @@ Assets/
   Prefabs/TargetGroup.prefab     two Target instances, one of them the final target (bonus)
   Prefabs/UI/PlayerSpeedText.prefab  bottom-left legacy Text + PlayerSpeedText; parent it under a Screen Space Overlay canvas
   Prefabs/UI/ControlsGuide.prefab  controls guide text + hint text, for a Screen Space Overlay canvas
+  Prefabs/BodySling/BodySlingEnemy.prefab  body sling enemy
+  Prefabs/BodySling/ComboCounter.prefab    bounce counter (plus its outline shader and two materials)
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
@@ -392,6 +398,89 @@ Level01 has one `TargetGroup` instance (root object `TargetGroup`, under the `--
 | `fadeBackDuration` | 1 s | Real seconds to fade linearly from `slowTimeScale` back to 1 |
 | `cooldown` | 5 s | Real seconds after time is back to normal before it can be used again |
 
+## Body sling
+
+### Body sling enemies (BodySlingEnemy.prefab)
+
+A port of the reference game's enemies: harmless teal circles that wander, fly when the player's body hits them, bank off walls and knock each other into chains.
+
+- Prefab: layer `Enemy`; root (scale 1): kinematic Rigidbody2D (no interpolation), CircleCollider2D (radius 0.5, all layers excluded from contacts: found by queries, pushes nothing), `Health` (24), `BodySlingEnemy`. Children: `Visual` (Circle, #42c5bd, order 0) and `HealthBar` (orders 1 and 2), which is inactive until the first damage.
+- **Simulation**: custom, no physics-engine contact response. Once per frame, after the player's Update (execution order 10), all enemies are advanced together in steps of at most 1/120 s and a quarter unit. Each step resolves overlaps with `Obstacle` colliders and other enemies, so nothing is skipped and the result doesn't depend on the frame rate.
+- **States**: *Wander* (random points; sidesteps and backs off near the object tagged `Player`; walking enemies push each other apart), *Launched*, *Stagger* (stands still), then Wander again.
+- **Launch speeds are internal speeds**: the visible speed is `visibleSpeedFactor` x that. It falls linearly by `deceleration`; the launch ends below `stopSpeed` or after `maxLaunchDuration`.
+- **Walls** return `wallBounce` of the speed into the wall and damage the enemy by impact tier (none / bump / hit / crash, by speed into the surface).
+- **Enemy impacts** damage the struck enemy, launch it if it gets at least `minChainSpeed` and the chain is at most `maxChainDepth` launches deep, and bounce the striker back with a share of the damage.
+- **Death**: killed while flying, it turns dark blue, keeps flying and hitting others, and is removed when it stops. Otherwise it is removed at once.
+- **Score** (`ScoreEvents.Gain`): `hitScore` for damaging a live enemy with the player's body or a launched enemy, `killScore` instead if that kills it. Wall and self-damage never score.
+- `HitByBody` (`IBodySlingTarget`) launches, then damages. `BodySlingEvents.Bounced` is raised for every wall or enemy impact of at least the bump tier.
+
+#### Tunable values (BodySlingEnemySettings.asset; Assets > Create > Billiard Sling > Body Sling Enemy Settings)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `wanderSpeed` | 1.571 | Walking speed, units/s |
+| `wanderDistance` | 2.07 - 5.54 | Distance of a new wander point |
+| `wanderInterval` | 1.9 - 3.4 | Seconds until a new point is picked anyway |
+| `wanderReachedDistance` | 0.393 | Closer than this counts as reached |
+| `arenaMargin` | 0.25 | Gap between wander points (enemy edge) and the arena's edge |
+| `sidestepRange` / `sidestepSpeed` | 1.893 - 3.929 / 0.607 | Player distance band for sidestepping / speed at its near end |
+| `retreatDistance` / `retreatSpeed` | 1.714 / 0.679 | Backs off from a player closer than this / speed |
+| `separation` | 0.65 | Share of an overlap each walking enemy is pushed out per step |
+| `visibleSpeedFactor` | 0.75 | Visible speed / internal launch speed |
+| `deceleration` | 10.902 | Internal speed lost per second |
+| `stopSpeed` / `maxLaunchDuration` | 2.5 / 3.8 | A launch ends below this speed / after this time |
+| `postLaunchStagger` | 0.45 | Seconds standing still after a launch |
+| `minImpactSpeed` / `bumpMaxSpeed` / `hitMaxSpeed` | 2.143 / 7.857 / 17.143 | Tier limits: none, bump, hit, crash |
+| `wallBounce` | 0.65 | Share of the speed into a wall that is returned |
+| `wallDamage` | 1 / 4 / 10 | By tier (bump / hit / crash) |
+| `wallDamageCooldown` | 0.06 | Seconds between two wall damages |
+| `transfer` | 0.40 / 0.75 / 0.93 | Share of the impact speed passed on, by tier |
+| `transferBoost` / `maxTransfer` | 1.15 / 1.05 | Multiplies `transfer` / limit of the product |
+| `maxChainSpeed` / `minChainSpeed` | 38.571 / 6.4286 | Speed limit of impacts / least speed that launches |
+| `maxChainDepth` | 3 | Launches in a row an impact can pass on |
+| `impactDamage` | 5 / 17 / 34 | To the struck enemy, by tier |
+| `multiHitBonus` / `maxMultiHitBonus` | 0.15 / 0.45 | Extra damage per enemy already hit in this launch / limit |
+| `selfDamageRatio` | 0.22 | Share of the impact damage the striker takes |
+| `impactStagger` | 0.25 / 0.5 / 0.8 | Stagger of a struck enemy that isn't launched, by tier |
+| `rebound` / `minReboundSpeed` | 0.4225 / 1.786 | Striker's bounce-back as a share of the impact speed / least speed |
+| `sidewaysKeep` | 0.59 / 0.59 / 0.69 | Share of the sideways speed the striker keeps, by tier |
+| `pairCooldown` | 0.16 | Seconds before the same two enemies can hit again |
+| `hitScore` / `killScore` | 5 / 15 | Score for a damaging hit / for a killing hit (total) |
+
+On the prefab: `Health.maxHealth` 24, `BodySlingEnemy.deadColor` (0.08, 0.1, 0.35).
+
+### Body sling spawner (BodySlingEnemySpawner)
+
+Component for an empty object in the scene. Fills the arena at the start, then tops it up. Spawn points are random, clear of `Obstacle` colliders, and away from the object tagged `Player` and other enemies; those two distances relax from preferred to minimum as attempts fail. If none is found, the next refill tries again.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `enemyPrefab` | none | BodySlingEnemy.prefab |
+| `targetCount` | 20 | Enemies kept alive (flying corpses count until they are gone) |
+| `refillInterval` / `maxPerRefill` | 0.38 / 9 | Seconds between refills / most enemies per refill |
+| `arenaCenter` / `arenaSize` | (0, 0) / (31.43, 19.29) | Arena between the walls' inner edges; also limits wandering |
+| `edgeInset` | 1.43 | Distance of spawn points from the arena's edge |
+| `wallClearance` | 1.07 | Free radius around a spawn point |
+| `playerDistance` | 3.57 - 10 | Minimum - preferred distance to the player |
+| `enemyDistance` | 1.07 - 2.857 | Minimum - preferred distance to other enemies |
+| `maxAttempts` | 1500 | Random points tried per enemy |
+
+### Combo counter (ComboCounter.prefab)
+
+Place it at the arena's centre. A huge faint number counting the bounces since the player's launch. `BodySlingEvents.FlightStarted` starts a chain (nothing shown yet); every `Bounced` adds 1 and pulses the number. The chain ends when no enemy is launched and `maxFlightTime` has passed since the launch: the number flashes white, stays, then fades. Long chains make it bigger and tremble.
+
+World Space Canvas (sorting order -10, behind player and enemies; scale 1/28, so its units are the reference's pixels). `Number` holds three legacy Texts: `Mask` (invisible, stencil), `Outline` (uGUI Outline effect) and `Fill`. Mask and Outline use `ComboNumberOutline.shader`, because a plain Outline effect also covers the inside of a see-through number. Alphas are given as in the reference (gamma blending) and converted for this project's linear blending.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `maxFlightTime` | 0.45 | Longest player flight: the chain lasts at least this long |
+| `endHold` / `fadeTime` | 1 / 0.68 | Seconds the final number stays / fades |
+| `chainColor` / `endColor` | #b4f7e6 / white | Number colour during the chain / after it |
+| `fillAlpha` / `outlineAlpha` | (0.18, 0.13, 0.70) / (0.14, 0.16, 0.30) | Base alpha, added by a pulse, added by the end flash |
+| `pulseTime` / `pulseScale` | 0.22 / 0.08 | Length of a bounce's pulse / scale it adds |
+| `growthPerBounce` | 0.021 | Scale added per bounce (at most 35) |
+| `tremble` | 1.35 | Constant tremble added per 5 bounces, pixels |
+
 ## UI
 
 ### Player speed text (PlayerSpeedText.prefab)
@@ -510,6 +599,19 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 
 - starts with the guide visible and the hint hidden;
 - `Toggle()` hides the guide and shows the hint; toggling again restores both.
+
+`BodySlingEnemyTests.cs` (BodySlingEnemy.prefab with wandering off; a fixed time per frame through `Time.captureDeltaTime`, reset in TearDown):
+
+- launch distance, duration and visible top speed match the spec at 20, 50 and 144 fps, followed by a stagger;
+- a wall returns 0.65 of the speed into it, deals its tier's damage and scores nothing; the fastest launch never passes a thin wall or an enemy;
+- a head-on hit transfers speed and damage as specified and scores 5 for the struck enemy only; a chain stops launching after depth 3 and each kill scores 15;
+- an enemy killed in flight keeps flying and hitting, then disappears;
+- the health bar shows only once damaged; the collider is found by queries but doesn't push a dynamic body.
+
+`BodySlingSpawnerAndComboTests.cs`:
+
+- the spawner places 20 enemies clear of walls, player and each other, and refills 0, 9, 18, 20 after all are gone;
+- the combo counter counts only during a chain, holds, fades and hides; the chain lasts while an enemy is launched; a new flight restarts it.
 
 `SlowMotionTests.cs` (a `SlowMotion` built in code with its own `SlowMotionSettings` instance: factor 0.25, 1 s slow, 1 s fade, 1 s cooldown; `Time.timeScale` / `fixedDeltaTime` restored in TearDown):
 
