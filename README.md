@@ -471,7 +471,7 @@ Walk toward the cursor; hold LMB and drag to pull the body back, release to laun
 
 #### Tunable values (BodySlingAimVisual, on `AimVisual`)
 
-Pairs are the values at zero / full power.
+Pairs are the values at zero / full power. Alphas are as perceived (gamma space, like the reference); the code converts them for the project's linear blending.
 
 | Field | Default | Meaning |
 |---|---|---|
