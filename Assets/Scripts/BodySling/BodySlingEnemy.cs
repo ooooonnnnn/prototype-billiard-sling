@@ -447,7 +447,13 @@ namespace BilliardSling
             Vector2 tangent = Vector2.Perpendicular(normal);
             float reboundSpeed = Mathf.Min(settings.maxChainSpeed,
                 Mathf.Max(settings.minReboundSpeed, closingSpeed * settings.rebound));
-            velocity = tangent * (Vector2.Dot(velocity, tangent) * settings.sidewaysKeep.For(tier))
+            float sidewaysKeep = settings.sidewaysKeep.For(tier);
+            if (Mass != other.Mass)
+            {
+                MassAdjustRebound(other, normal, ref reboundSpeed, ref sidewaysKeep);
+                reboundSpeed = Mathf.Min(settings.maxChainSpeed, reboundSpeed);
+            }
+            velocity = tangent * (Vector2.Dot(velocity, tangent) * sidewaysKeep)
                        + normal * reboundSpeed;
         }
 
@@ -455,7 +461,8 @@ namespace BilliardSling
         {
             float transfer = Mathf.Min(settings.maxTransfer, settings.transfer.For(tier) * settings.transferBoost);
             float speed = Mathf.Min(settings.maxChainSpeed,
-                Mathf.Max(closingSpeed, velocity.magnitude * MinSourceSpeedShare) * transfer);
+                Mathf.Max(closingSpeed, velocity.magnitude * MinSourceSpeedShare) * transfer
+                * TargetMassFactor(this, other));
             int depth = ChainDepth + 1;
             if (depth > settings.maxChainDepth || speed < settings.minChainSpeed)
                 return;

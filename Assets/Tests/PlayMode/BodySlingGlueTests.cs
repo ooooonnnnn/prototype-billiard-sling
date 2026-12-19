@@ -109,6 +109,23 @@ namespace BilliardSling.Tests
 
         private static float HealthOf(BodySlingEnemy enemy) => enemy.GetComponent<Health>().CurrentHealth;
 
+        private static Color ColorOf(BodySlingEnemy enemy) => enemy.transform.Find("Visual").GetComponent<SpriteRenderer>().color;
+
+        private static readonly Color EnemyColor = new Color(0.25882354f, 0.77254903f, 0.7411765f, 1f);
+        private static readonly Color GlueColor = new Color(0.91f, 0.85f, 0.54f, 1f);
+        private static readonly Color DeadColor = new Color(0.08f, 0.1f, 0.35f, 1f);
+
+        private static void AssertColor(Color expected, Color actual, string message)
+        {
+            Assert.AreEqual(expected.r, actual.r, 0.002f, message);
+            Assert.AreEqual(expected.g, actual.g, 0.002f, message);
+            Assert.AreEqual(expected.b, actual.b, 0.002f, message);
+        }
+
+        /// <summary>Internal speed left after visibly travelling a distance: v² = v0² - 2a·d/0.75.</summary>
+        private static float SpeedAfter(float launchSpeed, float distance) =>
+            Mathf.Sqrt(launchSpeed * launchSpeed - 2f * Deceleration * distance / SpeedFactor);
+
         private static IEnumerator Frames(int count)
         {
             for (int i = 0; i < count; i++)
@@ -143,6 +160,7 @@ namespace BilliardSling.Tests
             Assert.IsFalse(puddle.IsReady);
             Assert.IsFalse(visual.activeSelf);
             Assert.AreEqual(EnemyState.Wander, walker.State, "a sticky enemy alone still behaves normally");
+            AssertColor(GlueColor, ColorOf(walker), "sticky: the puddle's colour");
             Object.DestroyImmediate(walker.gameObject);
 
             BodySlingEnemy flyer = Spawn(new Vector2(-6f, 0.3f));
@@ -195,6 +213,8 @@ namespace BilliardSling.Tests
             Assert.AreEqual(3, pair[0].Group.Count);
             Assert.AreEqual(0, pair[0].Group.PointsLeft);
             Assert.IsFalse(pair[0].IsSticky);
+            foreach (BodySlingEnemy member in new[] { pair[0], pair[1], third })
+                AssertColor(Color.Lerp(EnemyColor, GlueColor, 0.5f), ColorOf(member), "no points left: fainter");
 
             BodySlingEnemy fourth = Spawn(new Vector2(0f, 0.9f));
             yield return Frames(10);
@@ -235,7 +255,7 @@ namespace BilliardSling.Tests
             // Full (it won't stick to the striker); the second member is ahead, so it alone touches the wall.
             yield return Pair(Vector2.zero, new Vector2(0.475f, 0.82f), 2, pair);
             Vector2 offset = pair[1].Position - pair[0].Position;
-            CreateWall(new Vector2(6f, 0f), new Vector2(1f, 30f));
+            CreateWall(new Vector2(3f, 0f), new Vector2(1f, 30f)); // the group gets 2/3 of a single launch (mass 2)
             BodySlingEnemy striker = Spawn(new Vector2(-3f, 0f));
             striker.HitByBody(Vector2.right, 18f, 0f); // 'hit' tier on the member (17), not a deadly crash
 
@@ -263,7 +283,7 @@ namespace BilliardSling.Tests
             Assert.Less(group.Velocity.x, 0f, "bounced");
             Assert.AreEqual(0.65f, -group.Velocity.x / before.x, 0.05f);
             Assert.AreEqual(bouncesBeforeWall + 1, bounces);
-            Assert.LessOrEqual(pair[1].Position.x, Origin.x + 6f - 0.5f - 0.5f + 0.01f, "never inside the wall");
+            Assert.LessOrEqual(pair[1].Position.x, Origin.x + 3f - 0.5f - 0.5f + 0.01f, "never inside the wall");
 
             for (int i = 0; i < 200 && group.IsFlying; i++)
                 yield return null;
@@ -295,6 +315,7 @@ namespace BilliardSling.Tests
                     deadInFlight = true;
                     Assert.AreSame(group, pair[0].Group, "a corpse stays in the flying group");
                     Assert.AreEqual(EnemyState.Launched, pair[0].State);
+                    AssertColor(DeadColor, ColorOf(pair[0]), "the dead colour wins over the tint");
                 }
             }
             Assert.IsTrue(deadInFlight, "a crash (34) kills the struck member; it flies on as a corpse");
@@ -304,6 +325,63 @@ namespace BilliardSling.Tests
             Assert.AreEqual(2, pair[1].Group.Capacity);
             Assert.AreNotEqual(EnemyState.Stuck, pair[1].State, "alone again: behaves normally");
             Assert.AreEqual(2, BodySlingEnemy.Active.Count, "the survivor and the striker");
+            AssertColor(GlueColor, ColorOf(pair[1]), "alone with a point left: sticky again");
+        }
+
+        [UnityTest]
+        public IEnumerator Mass_GroupOf2HitByAnEnemy_GetsTwoThirdsOfTheSingleLaunch_StrikerReboundsMore()
+        {
+            var pair = new BodySlingEnemy[2];
+            yield return Pair(new Vector2(4f, 0f), new Vector2(0f, 0.999f), 2, pair); // full: no sticking
+            Assert.AreEqual(2f, pair[0].Mass);
+            BodySlingEnemy attacker = Spawn(Vector2.zero);
+            Assert.AreEqual(1f, attacker.Mass);
+            attacker.HitByBody(Vector2.right, 16f, 0f);
+            BodySlingEnemy.GlueGroup group = pair[0].Group;
+            for (int i = 0; i < 50 && !group.IsFlying; i++)
+                yield return null;
+
+            // Same numbers as BodySlingEnemyTests.HeadOn (single target), with the mass factors:
+            // struck x 2·1/(1+2), striker's change along the normal x 2·2/(1+2).
+            float impactSpeed = SpeedAfter(16f, 3f);
+            float singleLaunch = impactSpeed * 0.75f * 1.15f;
+            float rebound = impactSpeed * 0.4225f;
+            float attackerX = -(-impactSpeed + (rebound + impactSpeed) * 4f / 3f);
+            Debug.Log($"group of 2 struck at {impactSpeed:F2}: {group.Velocity.x:F2} (spec {singleLaunch * 2f / 3f:F2}, " +
+                      $"single {singleLaunch:F2}), attacker {attacker.Velocity.x:F2} (spec {attackerX:F2})");
+            Assert.AreEqual(singleLaunch * 2f / 3f, group.Velocity.x, 0.35f);
+            Assert.AreEqual(attackerX, attacker.Velocity.x, 0.5f);
+            Assert.AreEqual(24f - 17f, HealthOf(pair[0]), 0.001f, "damage doesn't depend on mass");
+        }
+
+        [UnityTest]
+        public IEnumerator Mass_GroupOf2StrikingAnEnemy_LaunchesItFaster_AndDoesNotBounceBack()
+        {
+            BodySlingEnemy flyer = Spawn(Vector2.zero);
+            BodySlingEnemy sticky = Spawn(new Vector2(4f, 0f));
+            sticky.Glue(2, 25f); // the pair it forms is full, so it strikes instead of sticking
+            BodySlingEnemy target = Spawn(new Vector2(6.5f, 0f));
+            flyer.HitByBody(Vector2.right, 30f, 0f);
+
+            float groupSpeed = 0f;
+            for (int i = 0; i < 80 && target.State != EnemyState.Launched; i++)
+            {
+                if (sticky.Group != null && sticky.Group.IsFlying)
+                    groupSpeed = sticky.Group.Velocity.x;
+                yield return null;
+            }
+            BodySlingEnemy.GlueGroup group = sticky.Group;
+            Assert.AreEqual(2, group.Count);
+            Assert.AreEqual(EnemyState.Launched, target.State);
+
+            // 'hit' tier; struck x 2·2/(2+1); the group's change along the normal x 2·1/(2+1).
+            float expectedTarget = groupSpeed * 0.75f * 1.15f * 4f / 3f;
+            float expectedGroup = groupSpeed - (groupSpeed + groupSpeed * 0.4225f) * 2f / 3f;
+            Debug.Log($"group of 2 striking at <= {groupSpeed:F2}: target {target.Velocity.x:F2} (spec {expectedTarget:F2}), " +
+                      $"group {group.Velocity.x:F2} (spec {expectedGroup:F2})");
+            Assert.AreEqual(expectedTarget, target.Velocity.x, 0.5f);
+            Assert.That(expectedGroup, Is.InRange(0f, 2.5f), "the heavier striker keeps going forward, below the stop speed");
+            Assert.IsFalse(group.IsFlying, "so it stops instead of bouncing back");
         }
 
         [UnityTest]
@@ -318,7 +396,7 @@ namespace BilliardSling.Tests
 
             BodySlingEnemy.GlueGroup group = sticky.Group;
             Assert.AreSame(group, flyer.Group);
-            float contactSpeed = Mathf.Sqrt(16f * 16f - 2f * Deceleration * 3f / SpeedFactor);
+            float contactSpeed = SpeedAfter(16f, 3f);
             Debug.Log($"stick at {contactSpeed:F2}: group velocity {group.Velocity}");
             Assert.IsTrue(group.IsFlying);
             Assert.AreEqual(contactSpeed / 2f, group.Velocity.x, Deceleration * FrameTime + 0.05f);
@@ -350,6 +428,7 @@ namespace BilliardSling.Tests
                 Assert.AreEqual(25f, member.Velocity.magnitude, 0.001f, "burst speed");
                 Vector2 outward = (member.Position - center).normalized;
                 Assert.AreEqual(1f, Vector2.Dot(outward, member.Velocity.normalized), 0.0001f, "radially out");
+                AssertColor(EnemyColor, ColorOf(member), "own colour again");
             }
             Assert.AreEqual(17f, HealthOf(pair[1]), 0.001f, "the hit member takes the body damage");
             Assert.AreEqual(24f, HealthOf(pair[0]));

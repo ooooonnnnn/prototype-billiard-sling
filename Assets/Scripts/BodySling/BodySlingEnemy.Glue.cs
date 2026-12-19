@@ -24,13 +24,25 @@ namespace BilliardSling
     ///   the member that was hit also takes the body hit's damage. A sticky enemy alone just loses its
     ///   stickiness and is launched as usual.
     /// - A member killed in flight stays in the group until it stops, then is removed as usual.
+    /// - Tint: a glued enemy's sprite takes the puddle's colour while its group has stick points left,
+    ///   a fainter version (halfway to its own colour) with none left, and its own colour again once it
+    ///   is out of any group. The dead colour wins over both.
+    /// - Mass: see the mass section below.
     /// </summary>
     public partial class BodySlingEnemy
     {
         private static readonly List<GlueGroup> groups = new List<GlueGroup>();
         private static readonly List<GlueGroup> groupsToStep = new List<GlueGroup>();
 
+        /// <summary>Colour of the puddle's prefab, for <see cref="Glue(int, float)"/>.</summary>
+        public static readonly Color DefaultGlueColor = new Color(0.91f, 0.85f, 0.54f, 1f);
+
+        /// <summary>Tint of a group with no stick points left: this far from the enemy's colour to the glue colour.</summary>
+        private const float FullGroupTint = 0.5f;
+
         private GlueGroup group;
+        private Color untintedColor;
+        private bool untintedColorKnown;
 
         /// <summary>The glue group of this enemy, or null if it was never glued (or its group burst).</summary>
         public GlueGroup Group => group;
@@ -40,14 +52,44 @@ namespace BilliardSling
 
         private bool InRigidGroup => group != null && group.IsRigid;
 
+        // ---------- mass ----------
+        // Every enemy has mass 1; a rigid group's mass is its member count. The reference's impact
+        // rules are written for equal masses. For unequal ones the impulse exchanged is scaled like a
+        // physical collision's, by the reduced mass relative to the equal case: 2·m1·m2 / (m1 + m2).
+        // So the struck one's speed change is x 2·ms / (ms + mo) and the striker's x 2·mo / (ms + mo);
+        // both are 1 for equal masses, which leaves the reference's numbers untouched. Sticking keeps
+        // momentum (count-weighted average velocity). Walls are immovable: no mass involved.
+
+        /// <summary>1 for an enemy, the member count for a rigid group.</summary>
+        public float Mass => InRigidGroup ? group.Count : 1f;
+
+        /// <summary>Scales the launch passed on to <paramref name="target"/> (1 for equal masses).</summary>
+        private static float TargetMassFactor(BodySlingEnemy striker, BodySlingEnemy target) =>
+            2f * striker.Mass / (striker.Mass + target.Mass);
+
+        /// <summary>
+        /// The striker's velocity change along the normal (to <paramref name="reboundSpeed"/>) and its
+        /// sideways loss, scaled by 2·mo / (ms + mo): a heavier striker is turned less, a lighter one more.
+        /// </summary>
+        private void MassAdjustRebound(BodySlingEnemy other, Vector2 normal, ref float reboundSpeed, ref float sidewaysKeep)
+        {
+            float share = 2f * other.Mass / (Mass + other.Mass);
+            float normalSpeed = Vector2.Dot(velocity, normal);
+            reboundSpeed = normalSpeed + (reboundSpeed - normalSpeed) * share;
+            sidewaysKeep = 1f - (1f - sidewaysKeep) * share;
+        }
+
         private static void ResetGlueStatics()
         {
             groups.Clear();
             groupsToStep.Clear();
         }
 
+        /// <summary>Glues with the default glue colour.</summary>
+        public void Glue(int stickCount, float burstSpeed) => Glue(stickCount, burstSpeed, DefaultGlueColor);
+
         /// <summary>Called by a glue puddle this enemy touches.</summary>
-        public void Glue(int stickCount, float burstSpeed)
+        public void Glue(int stickCount, float burstSpeed, Color glueColor)
         {
             if (group == null)
             {
@@ -59,6 +101,28 @@ namespace BilliardSling
             else
                 group.Capacity = stickCount + group.Count;
             group.BurstSpeed = burstSpeed;
+            group.GlueColor = glueColor;
+            group.RefreshTints();
+        }
+
+        /// <summary>Glue colour (faint without stick points), own colour outside a group; dead colour wins.</summary>
+        private void RefreshTint()
+        {
+            if (spriteRenderer == null)
+                return;
+            if (health.IsDead)
+            {
+                spriteRenderer.color = deadColor;
+                return;
+            }
+            if (!untintedColorKnown)
+            {
+                untintedColor = spriteRenderer.color;
+                untintedColorKnown = true;
+            }
+            spriteRenderer.color = group == null ? untintedColor
+                : group.IsSticky ? group.GlueColor
+                : Color.Lerp(untintedColor, group.GlueColor, FullGroupTint);
         }
 
         private static void StepGlue(float dt)
@@ -80,6 +144,8 @@ namespace BilliardSling
             group = null;
             g.members.Remove(this);
             g.AfterMembersLeft();
+            RefreshTint();
+            g.RefreshTints();
         }
 
         /// <summary>Body hit on a glued enemy: bursts a rigid group (true), or clears a lone enemy's stickiness (false).</summary>
@@ -131,6 +197,9 @@ namespace BilliardSling
             /// <summary>Internal launch speed of the members when the player's body bursts the group.</summary>
             public float BurstSpeed { get; internal set; }
 
+            /// <summary>Tint of the members (the colour of the puddle that glued it last).</summary>
+            public Color GlueColor { get; internal set; } = DefaultGlueColor;
+
             public int PointsLeft => Mathf.Max(0, Capacity - members.Count);
             public bool IsSticky => PointsLeft > 0;
 
@@ -172,6 +241,7 @@ namespace BilliardSling
                 GlueGroup merged = mover.InRigidGroup ? mover.group : other.InRigidGroup ? other.group : new GlueGroup();
                 merged.Capacity = Mathf.Max(a.Capacity, b.Capacity);
                 merged.BurstSpeed = Mathf.Max(a.BurstSpeed, b.BurstSpeed);
+                merged.GlueColor = a.Capacity >= b.Capacity ? a.GlueColor : b.GlueColor;
                 int total = a.Members.Count + b.Members.Count;
                 Vector2 averageVelocity = (a.Velocity * a.Members.Count + b.Velocity * b.Members.Count) / total;
                 bool anyFlying = a.Flying || b.Flying;
@@ -201,6 +271,13 @@ namespace BilliardSling
                     merged.SetFlying(averageVelocity);
                 else
                     merged.Rest();
+                merged.RefreshTints();
+            }
+
+            internal void RefreshTints()
+            {
+                foreach (BodySlingEnemy member in members)
+                    member.RefreshTint();
             }
 
             /// <summary>One side of a stick: a rigid group, or a single enemy (sticky alone or not glued).</summary>
@@ -214,12 +291,14 @@ namespace BilliardSling
                 public readonly float Time;
                 public readonly int Capacity;
                 public readonly float BurstSpeed;
+                public readonly Color GlueColor;
 
                 public Part(BodySlingEnemy enemy)
                 {
                     Group = enemy.group;
                     Capacity = Group?.Capacity ?? 0;
                     BurstSpeed = Group?.BurstSpeed ?? 0f;
+                    GlueColor = Group?.GlueColor ?? DefaultGlueColor;
                     if (enemy.InRigidGroup)
                     {
                         Members = new List<BodySlingEnemy>(Group.members);
@@ -404,6 +483,7 @@ namespace BilliardSling
                         member.SetState(EnemyState.Stuck);
                 }
                 AfterMembersLeft();
+                RefreshTints();
             }
 
             /// <summary>Fewer than two members left: the last one goes on alone (still in a group of 1, keeping the capacity).</summary>
@@ -449,6 +529,7 @@ namespace BilliardSling
                 foreach (BodySlingEnemy member in burst)
                 {
                     member.group = null;
+                    member.RefreshTint();
                     if (member.State == EnemyState.Dead)
                         continue;
                     Vector2 outward = member.position - center;

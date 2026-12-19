@@ -30,6 +30,7 @@ namespace BilliardSling
         [SerializeField] private Transform visual;
 
         private float readyTime;
+        private Color glueColor = BodySlingEnemy.DefaultGlueColor;
 
         public int StickCount => stickCount;
         public float Cooldown => cooldown;
@@ -42,7 +43,12 @@ namespace BilliardSling
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => puddles.Clear();
 
-        private void Awake() => ApplyRadius();
+        private void Awake()
+        {
+            ApplyRadius();
+            if (visual != null && visual.TryGetComponent(out SpriteRenderer sprite))
+                glueColor = sprite.color; // glued enemies take this tint
+        }
 
         private void OnValidate() => ApplyRadius();
 
@@ -82,7 +88,7 @@ namespace BilliardSling
                     if (enemy.State == BodySlingEnemy.EnemyState.Dead
                         || Vector2.Distance(center, enemy.Position) >= puddle.radius + enemy.Radius)
                         continue;
-                    enemy.Glue(puddle.stickCount, puddle.burstSpeed);
+                    enemy.Glue(puddle.stickCount, puddle.burstSpeed, puddle.glueColor);
                     puddle.readyTime = Time.time + puddle.cooldown;
                     puddle.SetReady(false);
                     break;
