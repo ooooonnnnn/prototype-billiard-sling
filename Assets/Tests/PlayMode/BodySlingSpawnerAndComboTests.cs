@@ -101,7 +101,7 @@ namespace BilliardSling.Tests
 
             // Launched too slowly to fly: they stop and disappear in the next step.
             foreach (BodySlingEnemy enemy in enemies)
-                enemy.HitByBody(Vector2.right, 0.1f, 100f);
+                enemy.HitByBody(Vector2.right, 0.1f, 240f);
             yield return null;
             Assert.AreEqual(0, spawner.AliveCount);
 

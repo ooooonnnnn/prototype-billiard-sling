@@ -376,7 +376,7 @@ namespace BilliardSling.Tests
             Bullseye bullseye = CreateBullseye(Origin);
             BodySlingEnemy walker = SpawnEnemy(Origin + new Vector2(0.3f, 0f)); // overlapping its face
             yield return Frames(10);
-            Assert.GreaterOrEqual(walker.Position.x - Origin.x, 0.54f - 1e-3f, "pushed out");
+            Assert.GreaterOrEqual(walker.Position.x - Origin.x, 0.54f - 0.01f, "pushed out (engine contact slop)");
             Assert.IsTrue(bullseye.IsActive);
             Assert.AreEqual(0, MoneyDrop.Active.Count);
         }

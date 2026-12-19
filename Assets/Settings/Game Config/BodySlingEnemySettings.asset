@@ -21,7 +21,6 @@ MonoBehaviour:
   sidestepSpeed: 0.607
   retreatDistance: 1.714
   retreatSpeed: 0.679
-  separation: 0.65
   visibleSpeedFactor: 0.75
   deceleration: 10.902
   stopSpeed: 2.5
@@ -36,15 +35,6 @@ MonoBehaviour:
     hit: 4
     crash: 10
   wallDamageCooldown: 0.06
-  transfer:
-    bump: 0.4
-    hit: 0.75
-    crash: 0.93
-  transferBoost: 1.15
-  maxTransfer: 1.05
-  maxChainSpeed: 38.571
-  minChainSpeed: 6.4286
-  maxChainDepth: 3
   impactDamage:
     bump: 5
     hit: 17
@@ -56,12 +46,6 @@ MonoBehaviour:
     bump: 0.25
     hit: 0.5
     crash: 0.8
-  rebound: 0.4225
-  minReboundSpeed: 1.786
-  sidewaysKeep:
-    bump: 0.59
-    hit: 0.59
-    crash: 0.69
   pairCooldown: 0.16
   hitScore: 5
   killScore: 15

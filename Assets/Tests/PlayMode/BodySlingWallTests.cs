@@ -148,15 +148,15 @@ namespace BilliardSling.Tests
             for (int i = 0; i < 200 && enemy.State == EnemyState.Launched; i++)
                 yield return null;
 
-            // Same distance as with no wall: 0.75 * (20² - 2.5²) / (2 * 10.902).
+            // About the distance with no wall: 0.75 * (20² - 2.5²) / (2 * 10.902).
             float expected = 0.75f * (400f - 6.25f) / (2f * 10.902f);
-            Assert.AreEqual(expected, enemy.Position.x - Origin.x, 0.12f);
+            Assert.AreEqual(expected, enemy.Position.x - Origin.x, 0.03f * expected);
             Assert.AreEqual(0, bounces);
-            Assert.AreEqual(24f, HealthOf(enemy), 0.001f);
+            Assert.AreEqual(240f, HealthOf(enemy), 0.001f);
 
             yield return Frames(40); // stagger, then walking again, past the wall
             Assert.AreEqual(EnemyState.Wander, enemy.State);
-            Assert.AreEqual(expected, enemy.Position.x - Origin.x, 0.12f);
+            Assert.AreEqual(expected, enemy.Position.x - Origin.x, 0.03f * expected);
         }
 
         [UnityTest]
@@ -177,7 +177,7 @@ namespace BilliardSling.Tests
             Assert.AreEqual(0.65f, -enemy.Velocity.x / before.x, 0.03f);
             Assert.AreEqual(1f, enemy.Velocity.y / before.y, 0.03f);
             Assert.AreEqual(1, bounces);
-            Assert.AreEqual(24f - 4f, HealthOf(enemy), 0.001f, "'hit' tier wall damage");
+            Assert.AreEqual(240f - 4f, HealthOf(enemy), 0.001f, "'hit' tier wall damage");
         }
 
         // ---------- player ----------

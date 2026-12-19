@@ -8,7 +8,8 @@ namespace BilliardSling
     /// (walking or flying, alone or in a group; never the player) glues it: an enemy alone becomes
     /// sticky with capacity <see cref="stickCount"/>, a group of k gets capacity stickCount + k (see
     /// BodySlingEnemy.Glue.cs). The puddle then disappears for <see cref="cooldown"/> seconds.
-    /// Contacts are checked in every step of the enemy simulation, so a flying enemy can't skip it.
+    /// Contacts are distance tests in every physics step (before the engine moves the enemies), so a
+    /// flying enemy can't skip it.
     /// </summary>
     public class GluePuddle : MonoBehaviour
     {
@@ -75,7 +76,7 @@ namespace BilliardSling
                 visual.gameObject.SetActive(ready);
         }
 
-        /// <summary>Called by the enemy simulation after each of its steps.</summary>
+        /// <summary>Called by the enemies once per physics step.</summary>
         internal static void CheckAll(IReadOnlyList<BodySlingEnemy> enemies)
         {
             foreach (GluePuddle puddle in puddles)
