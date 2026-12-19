@@ -64,7 +64,7 @@ namespace BilliardSling
         [SerializeField, Min(0f)] private float maxDamage = 28f;
 
         [Header("World")]
-        [Tooltip("What blocks the player. Nothing = the Obstacle layer.")]
+        [Tooltip("What blocks the player. Nothing = the Obstacle and SlowWall layers.")]
         [SerializeField] private LayerMask wallMask;
         [Tooltip("What the flying player can hit. Nothing = the Enemy layer.")]
         [SerializeField] private LayerMask enemyMask;
@@ -118,7 +118,7 @@ namespace BilliardSling
         {
             body = GetComponent<Rigidbody2D>();
             circle = GetComponent<CircleCollider2D>();
-            wallFilter = EnemyLayers.Filter(EnemyLayers.OrDefault(wallMask, EnemyLayers.Obstacle));
+            wallFilter = EnemyLayers.Filter(EnemyLayers.OrDefault(wallMask, EnemyLayers.Obstacle, EnemyLayers.SlowWall));
             enemyFilter = EnemyLayers.Filter(EnemyLayers.OrDefault(enemyMask, EnemyLayers.Enemy));
             enemyFilter.useTriggers = true;
             if (worldCamera == null)

@@ -90,7 +90,7 @@ namespace BilliardSling
 
         private bool TryFindPoint(GameObject player, out Vector2 point)
         {
-            ContactFilter2D walls = EnemyLayers.Filter(LayerMask.GetMask(EnemyLayers.Obstacle));
+            ContactFilter2D walls = EnemyLayers.Filter(LayerMask.GetMask(EnemyLayers.Obstacle, EnemyLayers.SlowWall));
             Vector2 half = arenaSize * 0.5f - Vector2.one * edgeInset;
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
