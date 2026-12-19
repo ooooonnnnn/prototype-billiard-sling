@@ -34,6 +34,7 @@ namespace BilliardSling
         private static readonly List<BodySlingEnemy> active = new List<BodySlingEnemy>();
         private static readonly List<Collider2D> wallHits = new List<Collider2D>();
         private static ContactFilter2D wallFilter;
+        private static ContactFilter2D walkingWallFilter; // also SlowWall: blocks walking, not flying
         private static Transform player;
         private static float clock;
         private static int lastTickFrame = -1;
@@ -139,6 +140,7 @@ namespace BilliardSling
         private static void TickAll(float duration)
         {
             wallFilter = EnemyLayers.Filter(LayerMask.GetMask(EnemyLayers.Obstacle));
+            walkingWallFilter = EnemyLayers.Filter(LayerMask.GetMask(EnemyLayers.Obstacle, EnemyLayers.SlowWall));
             if (player == null)
             {
                 GameObject playerObject = GameObject.FindWithTag(PlayerTag);
@@ -276,7 +278,7 @@ namespace BilliardSling
 
         private void PushOutOfWalls()
         {
-            int count = Physics2D.OverlapCircle(position, Radius, wallFilter, wallHits);
+            int count = Physics2D.OverlapCircle(position, Radius, walkingWallFilter, wallHits);
             for (int i = 0; i < count; i++)
                 if (TryGetWallContact(wallHits[i], out Vector2 normal, out float penetration))
                     position += normal * penetration;

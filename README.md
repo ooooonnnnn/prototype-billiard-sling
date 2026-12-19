@@ -50,7 +50,7 @@ Assets/
     Enemy/EnemyMovement.cs    seek + obstacle avoidance + separation on the Rigidbody2D
     Enemy/KnockOut.cs         knock-out state (death; non-lethal stun disabled in code), timer, dark blue tint, KnockedOut / Recovered events
     Enemy/EnemySpawner.cs     spawns N enemies at random free points on level start
-    Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy") and mask helpers
+    Enemy/EnemyLayers.cs      layer names ("Obstacle", "Enemy", "SlowWall") and mask helpers
     Tether/                   Tether, TetherAutoAim, TetherMouseInput, SlingDamage, throw-effect strategy, GrabKickSettings
     Score/ScoreEvents.cs      shared score contract: ScoreEvents.Gain(amount, worldPosition) / ScoreGained event
     Score/ScoreKeeper.cs      score total, top-centre text, spawns a popup per gain
@@ -63,6 +63,7 @@ Assets/
     BodySling/BodySlingEnemySettings.cs ScriptableObject with the tunables shared by those enemies
     BodySling/BodySlingEnemySpawner.cs  keeps 20 of them alive
     BodySling/ComboCounter.cs           bounce counter behind the action
+    BodySling/Wall.cs                   rectangular body sling wall; its size sets collider and Visual
     UI/PlayerSpeedText.cs     bottom-left "Speed: x.x" text (player Rigidbody2D speed)
     SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
     SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
@@ -81,6 +82,8 @@ Assets/
   Prefabs/UI/ControlsGuide.prefab  controls guide text + hint text, for a Screen Space Overlay canvas
   Prefabs/BodySling/BodySlingEnemy.prefab  body sling enemy
   Prefabs/BodySling/ComboCounter.prefab    bounce counter (plus its outline shader and two materials)
+  Prefabs/BodySling/Wall.prefab            rectangular wall, Obstacle layer, Bouncy
+  Prefabs/BodySling/SlowWall.prefab        wall that stops only the player and walking enemies, SlowWall layer
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
@@ -445,7 +448,7 @@ Walk toward the cursor; hold LMB and drag to pull the body back, release to laun
 
 - **Prefab**: root (tag `Player`, scale 1) with a kinematic Rigidbody2D, CircleCollider2D (radius 0.5) and `BodySlingPlayer`; child `Visual` (Circle, light blue, sorting order 4); child `AimVisual` with `BodySlingAimVisual` and its three LineRenderers (sorting order 3: above enemies, below the player). The body and collider exclude the `Enemy` layer, so the player never pushes enemies; the global collision matrix is unchanged.
 - **Motion runs in `Update`**, not in the physics step, so the body follows the cursor and launches in the same frame as the input, with no interpolation delay. The result doesn't depend on the frame rate: the flight uses the closed form of the reference's 1/120 s simulation, and walking is substepped at 1/120 s or finer. The script owns the position (moving the transform from outside has no effect while it is enabled) and writes the real velocity to `Rigidbody2D.linearVelocity`.
-- **Walls** (static colliders on the `Obstacle` layer) are found with circle casts, so nothing tunnels. Walking and dragging slide along them; touching one ends a flight. Power comes from the actual pull-back, so a wall that blocks the drag limits it. Don't place the player overlapping a wall.
+- **Walls** (static colliders on the `Obstacle` and `SlowWall` layers) are found with circle casts, so nothing tunnels. Walking and dragging slide along them; touching one ends a flight. Power comes from the actual pull-back, so a wall that blocks the drag limits it. Don't place the player overlapping a wall.
 - **Hits**: during a flight the path is swept against the `Enemy` layer. Each `IBodySlingTarget` whose `CanBeHit` is true is hit at most once per flight, along the flight direction; the player passes through.
 - `BodySlingEvents.FlightStarted` is raised on each launch. Read-only state: `IsInFlight`, `IsDragging`, `Position`, `Power`, `LaunchDirection`, `Anchor`.
 - Tests drive it with `SetCursorOverride(Vector2?)`, `Press()` and `Release()`.
@@ -466,7 +469,7 @@ Walk toward the cursor; hold LMB and drag to pull the body back, release to laun
 | `hitMargin` | 0.071 | Extra reach when testing enemy hits |
 | `minEnemyLaunchSpeed` / `maxEnemyLaunchSpeed` | 19.286 / 43.572 | Speed given to a hit enemy at zero / full power |
 | `minDamage` / `maxDamage` | 7 / 28 | Damage at zero / full power (rounded) |
-| `wallMask` / `enemyMask` | Obstacle / Enemy | Layers that block / can be hit |
+| `wallMask` / `enemyMask` | Obstacle, SlowWall / Enemy | Layers that block / can be hit (Nothing = these) |
 | `worldCamera` | (empty = Camera.main) | Camera used to convert the cursor to world space |
 
 #### Tunable values (BodySlingAimVisual, on `AimVisual`)
@@ -487,7 +490,7 @@ Pairs are the values at zero / full power. Alphas are as perceived (gamma space,
 A port of the reference game's enemies: harmless teal circles that wander, fly when the player's body hits them, bank off walls and knock each other into chains.
 
 - Prefab: layer `Enemy`; root (scale 1): kinematic Rigidbody2D (no interpolation), CircleCollider2D (radius 0.5, all layers excluded from contacts: found by queries, pushes nothing), `Health` (24), `BodySlingEnemy`. Children: `Visual` (Circle, #42c5bd, order 0) and `HealthBar` (orders 1 and 2), which is inactive until the first damage.
-- **Simulation**: custom, no physics-engine contact response. Once per frame, after the player's Update (execution order 10), all enemies are advanced together in steps of at most 1/120 s and a quarter unit. Each step resolves overlaps with `Obstacle` colliders and other enemies, so nothing is skipped and the result doesn't depend on the frame rate.
+- **Simulation**: custom, no physics-engine contact response. Once per frame, after the player's Update (execution order 10), all enemies are advanced together in steps of at most 1/120 s and a quarter unit. Each step resolves overlaps with `Obstacle` colliders (walking and standing enemies also `SlowWall` ones, see [Body sling walls](#body-sling-walls-wallprefab-slowwallprefab)) and other enemies, so nothing is skipped and the result doesn't depend on the frame rate.
 - **States**: *Wander* (random points; sidesteps and backs off near the object tagged `Player`; walking enemies push each other apart), *Launched*, *Stagger* (stands still), then Wander again.
 - **Launch speeds are internal speeds**: the visible speed is `visibleSpeedFactor` x that. It falls linearly by `deceleration`; the launch ends below `stopSpeed` or after `maxLaunchDuration`.
 - **Walls** return `wallBounce` of the speed into the wall and damage the enemy by impact tier (none / bump / hit / crash, by speed into the surface).
@@ -533,7 +536,7 @@ On the prefab: `Health.maxHealth` 24, `BodySlingEnemy.deadColor` (0.08, 0.1, 0.3
 
 ### Body sling spawner (BodySlingEnemySpawner)
 
-Component for an empty object in the scene. Fills the arena at the start, then tops it up. Spawn points are random, clear of `Obstacle` colliders, and away from the object tagged `Player` and other enemies; those two distances relax from preferred to minimum as attempts fail. If none is found, the next refill tries again.
+Component for an empty object in the scene. Fills the arena at the start, then tops it up. Spawn points are random, clear of `Obstacle` and `SlowWall` colliders, and away from the object tagged `Player` and other enemies; those two distances relax from preferred to minimum as attempts fail. If none is found, the next refill tries again.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -546,6 +549,15 @@ Component for an empty object in the scene. Fills the arena at the start, then t
 | `playerDistance` | 3.57 - 10 | Minimum - preferred distance to the player |
 | `enemyDistance` | 1.07 - 2.857 | Minimum - preferred distance to other enemies |
 | `maxAttempts` | 1500 | Random points tried per enemy |
+
+### Body sling walls (Wall.prefab, SlowWall.prefab)
+
+Rectangular walls for the body sling scene (`Assets/Prefabs/BodySling/`). Root (scale 1): BoxCollider2D (static, **Bouncy** material, like the arena walls) and `Wall`; child `Visual` (Square sprite). Rotate the root freely.
+
+- **Resize with `Wall.size`** (width, height in units) on the root: it sets the collider size and the `Visual` scale together, in the Editor as soon as the field changes (prefab or instance) and at runtime (also through the `Size` property). Don't edit the collider or the `Visual` scale by hand. Default 1 x 4.
+- **Wall.prefab** — layer `Obstacle`, grey like the arena walls (sorting order 0). Blocks everything: the player (walking, dragging, ends a flight) and enemies (pushes walkers out; launched enemies bounce off it with the arena walls' bounce and damage).
+- **SlowWall.prefab** — layer **`SlowWall`** (user layer 9), semi-transparent grey (alpha 0.35, sorting order -1: drawn below enemies). Blocks the player always (in the player's `wallMask`) and enemies that walk or stand (Wander, Stagger: pushed out like at a wall), but launched enemies fly through it at any speed and never bounce off it. An enemy that lands inside one is pushed out once it stands. The spawner keeps spawn points clear of it.
+- The `SlowWall` layer is only used through these queries. The Physics 2D collision matrix is unchanged; no Level01 object is on it, so Level01 is not affected.
 
 ### Combo counter (ComboCounter.prefab)
 
@@ -689,6 +701,14 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 
 - starts with the guide visible and the hint hidden;
 - `Toggle()` hides the guide and shows the hint; toggling again restores both.
+
+`BodySlingWallTests.cs` (Wall.prefab / SlowWall.prefab with the body sling enemy and player prefabs; a fixed time per frame, reset in TearDown):
+
+- the prefabs: Wall on Obstacle with the Bouncy material, SlowWall on SlowWall; `Size` sets the collider and `Visual` and the root keeps scale 1;
+- a wandering enemy penned in by four slow walls never leaves the pen;
+- a launched enemy flies through a slow wall as far as with no wall, with no bounce or damage, and walks on afterwards;
+- a Wall returns 0.65 of a launched enemy's speed into it and deals the 'hit' tier damage, like the arena walls;
+- a slow wall stops the walking player, limits the drag (and its power), and ends a full-power flight.
 
 `BodySlingEnemyTests.cs` (BodySlingEnemy.prefab with wandering off; a fixed time per frame through `Time.captureDeltaTime`, reset in TearDown):
 

@@ -129,7 +129,7 @@ MonoBehaviour:
   maxDamage: 28
   wallMask:
     serializedVersion: 2
-    m_Bits: 64
+    m_Bits: 576
   enemyMask:
     serializedVersion: 2
     m_Bits: 128
