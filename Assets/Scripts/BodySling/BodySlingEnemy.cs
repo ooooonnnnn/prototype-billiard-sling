@@ -13,12 +13,14 @@ namespace BilliardSling
     /// resolving overlaps with Obstacle colliders and other enemies, so nothing can be skipped and the
     /// result doesn't depend on the frame rate. A hit is therefore visible in the frame it happens.
     /// The kinematic Rigidbody2D only carries the collider along for queries.
+    /// Glue (sticky enemies and stuck groups) lives in BodySlingEnemy.Glue.cs.
     /// </summary>
     [DefaultExecutionOrder(10)]
     [RequireComponent(typeof(Rigidbody2D), typeof(CircleCollider2D), typeof(Health))]
-    public class BodySlingEnemy : MonoBehaviour, IBodySlingTarget
+    public partial class BodySlingEnemy : MonoBehaviour, IBodySlingTarget
     {
-        public enum EnemyState { Wander, Launched, Stagger, Dead }
+        /// <summary>Stuck: member of a glued group at rest (inert, see BodySlingEnemy.Glue.cs).</summary>
+        public enum EnemyState { Wander, Launched, Stagger, Dead, Stuck }
 
         private const string PlayerTag = "Player";
         private const float MaxStep = 1f / 120f;
@@ -108,6 +110,7 @@ namespace BilliardSling
             player = null;
             clock = 0f;
             lastTickFrame = -1;
+            ResetGlueStatics();
         }
 
         private void Awake()
@@ -122,12 +125,21 @@ namespace BilliardSling
 
         private void OnEnable() => active.Add(this);
 
-        private void OnDisable() => active.Remove(this);
+        private void OnDisable()
+        {
+            active.Remove(this);
+            LeaveGroup();
+        }
 
         public void HitByBody(Vector2 direction, float launchSpeed, float damage)
         {
             if (!CanBeHit)
                 return;
+            if (TryBurstGroup(direction))
+            {
+                TakeDamage(damage, true);
+                return;
+            }
             Launch(direction.normalized * launchSpeed, 0);
             TakeDamage(damage, true);
         }
@@ -167,6 +179,7 @@ namespace BilliardSling
             clock += dt;
             foreach (BodySlingEnemy enemy in active)
                 enemy.Step(dt);
+            StepGlue(dt);
 
             SeparateWalking();
 
@@ -176,12 +189,15 @@ namespace BilliardSling
                 if (enemy.State != EnemyState.Dead)
                     continue;
                 active.RemoveAt(i);
+                enemy.LeaveGroup();
                 Destroy(enemy.gameObject);
             }
         }
 
         private void Step(float dt)
         {
+            if (InRigidGroup)
+                return; // the group moves its members
             stateTime += dt;
             switch (State)
             {
@@ -259,21 +275,30 @@ namespace BilliardSling
             for (int i = 0; i < active.Count; i++)
             {
                 BodySlingEnemy a = active[i];
-                if (!a.IsWalking)
+                if (!a.IsWalking && a.State != EnemyState.Stuck)
                     continue;
                 for (int j = i + 1; j < active.Count; j++)
                 {
                     BodySlingEnemy b = active[j];
-                    if (!b.IsWalking)
+                    if (!b.IsWalking && (b.State != EnemyState.Stuck || !a.IsWalking))
                         continue;
                     Vector2 offset = a.position - b.position;
                     float distance = offset.magnitude;
                     float contactDistance = a.Radius + b.Radius;
                     if (distance >= contactDistance || distance < 0.0001f)
                         continue;
+                    if (a.IsWalking ? TryStick(a, b) : TryStick(b, a))
+                        continue;
                     Vector2 push = offset / distance * ((contactDistance - distance) * a.settings.separation);
-                    a.position += push;
-                    b.position -= push;
+                    if (a.State == EnemyState.Stuck)
+                        b.position -= push; // a stuck group doesn't give way
+                    else if (b.State == EnemyState.Stuck)
+                        a.position += push;
+                    else
+                    {
+                        a.position += push;
+                        b.position -= push;
+                    }
                 }
             }
         }
@@ -360,6 +385,8 @@ namespace BilliardSling
                 position += velocity * (settings.visibleSpeedFactor * dt / steps);
                 BounceOffWalls();
                 HitOverlappingEnemies();
+                if (InRigidGroup)
+                    return; // stuck to something: the group moves it from now on
             }
 
             if (velocity.magnitude < settings.stopSpeed || stateTime >= settings.maxLaunchDuration)
@@ -382,7 +409,11 @@ namespace BilliardSling
                 Vector2 offset = position - other.position;
                 float distance = offset.magnitude;
                 float contactDistance = Radius + other.Radius;
-                if (distance >= contactDistance || distance < 0.0001f || !IsPairReady(other))
+                if (distance >= contactDistance || distance < 0.0001f)
+                    continue;
+                if (TryStick(this, other))
+                    return;
+                if (!IsPairReady(other))
                     continue;
                 Impact(other, offset / distance, contactDistance);
             }
@@ -416,7 +447,13 @@ namespace BilliardSling
             Vector2 tangent = Vector2.Perpendicular(normal);
             float reboundSpeed = Mathf.Min(settings.maxChainSpeed,
                 Mathf.Max(settings.minReboundSpeed, closingSpeed * settings.rebound));
-            velocity = tangent * (Vector2.Dot(velocity, tangent) * settings.sidewaysKeep.For(tier))
+            float sidewaysKeep = settings.sidewaysKeep.For(tier);
+            if (Mass != other.Mass)
+            {
+                MassAdjustRebound(other, normal, ref reboundSpeed, ref sidewaysKeep);
+                reboundSpeed = Mathf.Min(settings.maxChainSpeed, reboundSpeed);
+            }
+            velocity = tangent * (Vector2.Dot(velocity, tangent) * sidewaysKeep)
                        + normal * reboundSpeed;
         }
 
@@ -424,13 +461,19 @@ namespace BilliardSling
         {
             float transfer = Mathf.Min(settings.maxTransfer, settings.transfer.For(tier) * settings.transferBoost);
             float speed = Mathf.Min(settings.maxChainSpeed,
-                Mathf.Max(closingSpeed, velocity.magnitude * MinSourceSpeedShare) * transfer);
+                Mathf.Max(closingSpeed, velocity.magnitude * MinSourceSpeedShare) * transfer
+                * TargetMassFactor(this, other));
             int depth = ChainDepth + 1;
             if (depth > settings.maxChainDepth || speed < settings.minChainSpeed)
                 return;
 
             Vector2 direction = (-normal * ContactDirectionWeight
                                  + velocity.normalized * SourceDirectionWeight).normalized;
+            if (other.InRigidGroup)
+            {
+                other.group.TakeLaunch(direction * speed, depth);
+                return;
+            }
             if (other.State != EnemyState.Launched)
             {
                 other.Launch(direction * speed, depth);
@@ -447,7 +490,7 @@ namespace BilliardSling
         /// <summary>Stands still for a while, unless flying. Never shortens a stagger already running.</summary>
         private void Stagger(float duration)
         {
-            if (State == EnemyState.Launched)
+            if (State == EnemyState.Launched || InRigidGroup)
                 return;
             float remaining = State == EnemyState.Stagger ? staggerDuration - stateTime : 0f;
             SetState(EnemyState.Stagger);
