@@ -69,6 +69,8 @@ Assets/
     Money/MoneyDrop.cs        gold drop: MoneyDrop.Spawn(prefab, position, amount, pieces), pickup by the player
     Money/MoneyWallet.cs      the scene's money total (gameplay object, one per scene)
     UI/GoldCounterText.cs     top-right "Gold: n" text (reads the MoneyWallet)
+    BodySling/BodySlingEnemy.Glue.cs    sticky enemies and stuck groups (partial of BodySlingEnemy)
+    BodySling/GluePuddle.cs             glue puddle: glues enemies it touches, cooldown
     UI/PlayerSpeedText.cs     bottom-left "Speed: x.x" text (player Rigidbody2D speed)
     SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
     SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
@@ -94,6 +96,7 @@ Assets/
   Prefabs/MoneyDrop.prefab       gold drop (GoldNugget sprite)
   Prefabs/UI/GoldCounter.prefab  top-right gold counter text, for a Screen Space Overlay canvas
   Sprites/GoldNugget.png      flat two-tone gold nugget (the reference's shape), 0.64 units across
+  Prefabs/BodySling/GluePuddle.prefab      glue puddle (makes enemies sticky)
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
@@ -501,7 +504,7 @@ A port of the reference game's enemies: harmless teal circles that wander, fly w
 
 - Prefab: layer `Enemy`; root (scale 1): kinematic Rigidbody2D (no interpolation), CircleCollider2D (radius 0.5, all layers excluded from contacts: found by queries, pushes nothing), `Health` (24), `BodySlingEnemy`. Children: `Visual` (Circle, #42c5bd, order 0) and `HealthBar` (orders 1 and 2), which is inactive until the first damage.
 - **Simulation**: custom, no physics-engine contact response. Once per frame, after the player's Update (execution order 10), all enemies are advanced together in steps of at most 1/120 s and a quarter unit. Each step resolves overlaps with `Obstacle` colliders (walking and standing enemies also `SlowWall` ones, see [Body sling walls](#body-sling-walls-wallprefab-slowwallprefab)) and other enemies, so nothing is skipped and the result doesn't depend on the frame rate.
-- **States**: *Wander* (random points; sidesteps and backs off near the object tagged `Player`; walking enemies push each other apart), *Launched*, *Stagger* (stands still), then Wander again.
+- **States**: *Wander* (random points; sidesteps and backs off near the object tagged `Player`; walking enemies push each other apart), *Launched*, *Stagger* (stands still), then Wander again. *Stuck*: member of a glued group at rest (see [Glue puddle](#glue-puddle-gluepuddleprefab)).
 - **Launch speeds are internal speeds**: the visible speed is `visibleSpeedFactor` x that. It falls linearly by `deceleration`; the launch ends below `stopSpeed` or after `maxLaunchDuration`.
 - **Walls** return `wallBounce` of the speed into the wall and damage the enemy by impact tier (none / bump / hit / crash, by speed into the surface).
 - **Enemy impacts** damage the struck enemy, launch it if it gets at least `minChainSpeed` and the chain is at most `maxChainDepth` launches deep, and bounce the striker back with a share of the damage.
@@ -628,6 +631,27 @@ A small solid target, 0.25 units across (a quarter of an enemy's diameter). Root
 | `cooldown` | 3 | Seconds off after a hit |
 | `dropPrefab` | MoneyDrop.prefab | |
 | `visual`, `activeColor` / `inactiveColor` | Visual, (1, 0.33, 0.27) / (0.4, 0.2, 0.2) | |
+
+### Glue puddle (GluePuddle.prefab)
+
+A flat glue blob on the floor that makes enemies sticky. Code: `GluePuddle.cs` (the puddle) and `BodySlingEnemy.Glue.cs` (a partial of `BodySlingEnemy`: sticky enemies and stuck groups, `BodySlingEnemy.GlueGroup`).
+
+- **Prefab**: root (scale 1) with `GluePuddle` (all tunables); child `Visual` (Circle, #E8D98A, sorting order -5: below enemies and the player, above the combo counter), scaled to the radius by the script. No collider: contacts are distance tests run in every step of the enemy simulation, so a flying enemy can't skip it.
+- **Gluing**: any contact (circles overlapping) with a body sling enemy, walking or flying, alone or in a group, a corpse in flight included. The player never triggers it. An enemy alone gets a group of 1 with capacity `stickCount` (n); a group of k that touches it gets capacity n + k (replacing its old one). The puddle then hides for `cooldown` seconds and returns (if an enemy is on it then, it glues it at once).
+- **Stick points** left = capacity - group size (never below 0); stickiness belongs to the whole group. While a group has at least 1 point left, any contact between one of its members and another enemy (walking or flying, alone or in a group) merges the two, even beyond the capacity; the merged group keeps the larger capacity of the two. A group with no points left stays together but no longer sticks. Walls never stick.
+- **A sticky enemy alone** (group of 1) behaves like any other enemy (wanders, flies, hits) but sticks on contact. **Two or more are a rigid group**: inert (no wandering, state *Stuck*); walking enemies are pushed out of it, it doesn't give way. It moves only when hit, as one body (the members keep their offsets), with the launched-flight rules of a single enemy: linear decay, wall bounces with the member that touches the wall (its tiered wall damage, one wall-damage cooldown for the group), chain impacts by the member that touches another enemy, `Bounced` events; the launch an impact passes on to any member moves the whole group, with no extra share for its size. Then it stays where it stopped.
+- **A stick during a flight** replaces the impact: no damage, no secondary launch; the merged group goes on with the count-weighted average velocity (equal masses; at rest = 0) and one `Bounced` is raised. Below `stopSpeed` it stops at once.
+- **Body hit** (`HitByBody`, the player flying into any member): the group bursts. It dissolves (no stickiness left) and every member is launched (state *Launched*, chain depth 0) straight away from the group's centre at the burst speed of the puddle that glued it last; the member that was hit also takes the body hit's damage and scores as usual. A sticky enemy alone just loses its stickiness and is launched as usual. (Other members the same flight sweeps through afterwards are hit as ordinary enemies.)
+- **Death**: a member killed in flight stays in the group (a corpse) until the group stops, then is removed as usual; a member killed at rest is removed at once. When a group is down to one member, that one goes on alone (a group of 1 that keeps the capacity).
+- Glued or stuck enemies look like the others (no extra visuals).
+
+| Field | Default | Meaning |
+|---|---|---|
+| `stickCount` | 3 | n: capacity given to an enemy alone (a group of k gets n + k) |
+| `cooldown` | 5 | Seconds the puddle is gone after gluing |
+| `burstSpeed` | 25 | Internal launch speed of the members when the player bursts a group |
+| `radius` | 1 | Radius of the puddle, units |
+| `visual` | `Visual` | Circle sprite scaled to the radius, hidden during the cooldown |
 
 ## UI
 
@@ -799,3 +823,15 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - a piece is not collected with the player 2.4 away, and is collected at 2.3 into the wallet; the gold counter shows "Gold: 12" and is hidden without a wallet;
 - the hole removes a walking, a flying and a corpse enemy (no score) and tallies them; it pays 20 in 5 drops exactly when the 5th falls in, then lets enemies pass and never pays again; the spawner refills the removed enemies; the player is unaffected;
 - a flying enemy bounces off the bullseye and pays 5 in 3 drops; it is off (another flying hit pays nothing) until the 3 s cooldown ends; a walking enemy pushed against it doesn't pay; the player's flight ends on it without paying.
+
+`BodySlingGlueTests.cs` (GluePuddle.prefab and BodySlingEnemy.prefab with wandering off; a fixed time per frame; objects built far from the origin):
+
+- the prefab's root holds the tunables (defaults 3, 5 s, 25, radius 1) and the visual matches the radius;
+- a walking enemy touching the puddle becomes sticky with capacity n and keeps wandering; the puddle hides, ignores a flyer during the cooldown, then returns and catches a fast flyer (which keeps flying);
+- a group of 2 touching it gets capacity n + 2;
+- sticking on contact up to the capacity; with no points left a walker doesn't stick and is pushed out, the group doesn't move; a sticky enemy with 1 point sticks to a full group (beyond the capacity), and a merge keeps the larger capacity;
+- a group hit by a launched enemy flies as one rigid body (offsets kept), takes the chain impact, bounces off a wall with 0.65 of the speed into it, then stays put, inert;
+- a member killed in flight stays in the group until it stops, then is removed and the survivor goes on alone;
+- a flyer sticking to a sticky enemy deals no damage, raises one Bounced and the pair goes on at half its speed;
+- a body hit bursts a group of 3 radially at the burst speed, clears the stickiness and damages (and scores) only the member hit; a body hit on a sticky enemy alone launches it normally and clears its stickiness;
+- the player flying over the puddle never triggers it.
