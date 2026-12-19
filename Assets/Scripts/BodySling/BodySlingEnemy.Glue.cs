@@ -497,7 +497,8 @@ namespace BilliardSling
                 }
                 if (members.Count > 1)
                 {
-                    Body.mass = Mass;
+                    if (Body != null) // null when the scene is unloading
+                        Body.mass = Mass;
                     return;
                 }
 

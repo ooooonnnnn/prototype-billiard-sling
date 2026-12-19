@@ -86,14 +86,17 @@ namespace BilliardSling
         public EnemyState State { get; private set; }
 
         /// <summary>Physics position (in a rigid group: on the group's compound body).</summary>
-        public Vector2 Position => groupCollider != null
+        public Vector2 Position => InCompoundBody
             ? group.Body.position + (Vector2)groupCollider.transform.localPosition
             : body.position;
         public float Radius => circle.radius;
         public bool CanBeHit => State != EnemyState.Dead;
 
         /// <summary>Velocity of the body, or of the group's compound body (visible units/s).</summary>
-        public Vector2 Velocity => groupCollider != null ? group.Body.linearVelocity : body.linearVelocity;
+        public Vector2 Velocity => InCompoundBody ? group.Body.linearVelocity : body.linearVelocity;
+
+        // The compound body and the member collider can already be gone while a scene unloads.
+        private bool InCompoundBody => groupCollider != null && group != null && group.Body != null;
 
         /// <summary>0 = launched by the player, 1 = knocked by an enemy that was, and so on (no limit).</summary>
         public int ChainDepth { get; private set; }
