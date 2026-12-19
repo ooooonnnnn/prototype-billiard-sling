@@ -448,12 +448,20 @@ Same separator convention as Level01:
   - **Global Light 2D** — same as Level01's.
 - **`--- Level ---`**
   - **Level** — parent of `Wall_Top`, `Wall_Bottom`, `Wall_Left`, `Wall_Right`: ObstacleBox instances 0.5 thick whose inner edges enclose 31.43 x 19.29 centred at the origin. If you change it, also change the spawner's `arenaSize`.
+  - Test set of the level objects, one linked prefab instance of each with prefab defaults except the walls' `size`:
+    - **Wall** — [Wall.prefab](#body-sling-walls-wallprefab-slowwallprefab) at (-9, 4), size 0.5 x 5.
+    - **SlowWall** — [SlowWall.prefab](#body-sling-walls-wallprefab-slowwallprefab) at (9, -4), size 0.5 x 5.
+    - **GluePuddle** — [GluePuddle.prefab](#glue-puddle-gluepuddleprefab) at (-8, -5).
+    - **PayoffHole** — [PayoffHole.prefab](#payoff-hole-payoffholeprefab) at (8, 5.5).
+    - **Bullseye** — [Bullseye.prefab](#bullseye-bullseyeprefab) at (12.2, 0), 3.5 in front of the right wall.
 - **`--- Gameplay ---`**
   - **BodySlingPlayer** — prefab instance at the origin.
   - **BodySlingEnemySpawner** — the spawner with its default values.
   - **ComboCounter** — prefab instance at the arena's centre.
+- **`--- Functionality ---`** (logic objects without UI)
+  - **MoneyWallet** — the scene's [money total](#money-moneydropprefab-moneywallet), read by the gold counter in BaseLevelObjects.
 
-Unlike Level01 it has no tether, slow motion, obstacles, targets or grabbables, and the arena is smaller than the camera view, with empty space around the walls.
+Unlike Level01 it has no tether, slow motion, targets or grabbables, and the arena is smaller than the camera view, with empty space around the walls.
 
 ### Player (BodySlingPlayer.prefab)
 
@@ -595,7 +603,7 @@ Port of the reference's gold drops (no upgrades, combo money boost, magnet field
 
 - `MoneyDrop.Spawn(MoneyDrop prefab, Vector2 position, int amount, int pieces)` — the API every money source calls. Pieces start at evenly spaced angles from a random phase (angle = phase + i x 360° / pieces), `spawnDistance` from the point, moving outward at `spawnSpeed`. The first piece carries amount - pieces + 1, the others 1 (pieces is limited to the amount). Each frame a piece moves, its velocity is multiplied by exp(-`drag` x dt), and while it still moves it is pushed out of `wallMask` colliders (also right after spawning).
 - Pieces then lie on the floor until the centre of the object tagged `Player` is within `pickupRadius`: the value is credited to the scene's `MoneyWallet` at once and the piece is removed (without a wallet the money is lost).
-- `MoneyWallet` — component for an empty object in the scene's `--- Gameplay ---` group (not in BaseLevelObjects: no UI). `Total`, `Add(amount)`, `Changed` event; `MoneyWallet.Current` is the enabled one.
+- `MoneyWallet` — component for an empty object in the scene's `--- Functionality ---` group (not in BaseLevelObjects: no UI). `Total`, `Add(amount)`, `Changed` event; `MoneyWallet.Current` is the enabled one.
 - Prefab: root (scale 1) with `MoneyDrop`; child `Visual` (GoldNugget sprite, #ffcf59 / #b57a29, sorting order -1: below enemies). No collider.
 
 | Field (MoneyDrop.prefab) | Default | Meaning |
