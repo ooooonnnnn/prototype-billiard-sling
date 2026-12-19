@@ -65,7 +65,8 @@ Assets/
     BodySling/ComboCounter.cs           bounce counter behind the action
     BodySling/Wall.cs                   rectangular body sling wall; its size sets collider and Visual
     BodySling/PayoffHole.cs             hole that swallows enemies and pays out once at a threshold
-    BodySling/Bullseye.cs               small solid target that pays when a flying enemy hits it
+    BodySling/BoxSize.cs                keeps a BoxCollider2D and its Visual at one size (Wall, Bullseye)
+    BodySling/Bullseye.cs               thin solid rectangle that pays when a flying enemy hits it
     Money/MoneyDrop.cs        gold drop: MoneyDrop.Spawn(prefab, position, amount, pieces), pickup by the player
     Money/MoneyWallet.cs      the scene's money total (gameplay object, one per scene)
     UI/GoldCounterText.cs     top-right "Gold: n" text (reads the MoneyWallet)
@@ -453,7 +454,7 @@ Same separator convention as Level01:
     - **SlowWall** — [SlowWall.prefab](#body-sling-walls-wallprefab-slowwallprefab) at (9, -4), size 0.5 x 5.
     - **GluePuddle** — [GluePuddle.prefab](#glue-puddle-gluepuddleprefab) at (-8, -5).
     - **PayoffHole** — [PayoffHole.prefab](#payoff-hole-payoffholeprefab) at (8, 5.5).
-    - **Bullseye** — [Bullseye.prefab](#bullseye-bullseyeprefab) at (12.2, 0), 3.5 in front of the right wall.
+    - **Bullseye** — [Bullseye.prefab](#bullseye-bullseyeprefab) at (12.2, 0), 3.5 in front of the right wall, rotated 90 degrees (standing upright, its long side facing the arena).
 - **`--- Gameplay ---`**
   - **BodySlingPlayer** — prefab instance at the origin.
   - **BodySlingEnemySpawner** — the spawner with its default values.
@@ -631,10 +632,11 @@ Prefab: root (scale 1) with `PayoffHole` (runs after the enemies each frame); ch
 
 ### Bullseye (Bullseye.prefab)
 
-A small solid target, 0.25 units across (a quarter of an enemy's diameter). Root (scale 1, layer `Obstacle`): static Rigidbody2D, CircleCollider2D (radius 0.125, Bouncy material), `Bullseye`; child `Visual` (Circle, sorting order 0). As an Obstacle, flying enemies bounce off it with the normal wall rules (including wall damage) and the player's flight ends on it. A flying enemy (also a flying corpse) touching it pays out `payoutAmount` in `payoutPieces` drops at its centre and turns it off for `cooldown` seconds (dimmer colour; it stays solid). Walking enemies pushed against it and the player never pay. Hits are seen through `BodySlingEnemy.WallTouched` (raised whenever a launched enemy touches an Obstacle collider).
+A small solid target, a thin rectangle 0.25 units long (a quarter of an enemy's diameter) and 0.08 thick. Root (scale 1, layer `Obstacle`): static Rigidbody2D, BoxCollider2D (Bouncy material), `Bullseye`; child `Visual` (Square, sorting order 0). Rotate the root freely; **resize it with `Bullseye.size`** (length, thickness), which sets the collider size and the `Visual` scale together, in the Editor and at runtime (also through the `Size` property), like `Wall.size` (both use `BoxSize`). Don't edit the collider or the `Visual` scale by hand. As an Obstacle, flying enemies bounce off it with the normal wall rules (including wall damage) and the player's flight ends on it. A flying enemy (also a flying corpse) touching it pays out `payoutAmount` in `payoutPieces` drops at its centre and turns it off for `cooldown` seconds (dimmer colour; it stays solid). Walking enemies pushed against it and the player never pay. Hits are seen through `BodySlingEnemy.WallTouched` (raised whenever a launched enemy touches an Obstacle collider).
 
 | Field (Bullseye) | Default | Meaning |
 |---|---|---|
+| `size` | 0.25 x 0.08 | Length and thickness (units): collider size and `Visual` scale |
 | `payoutAmount` / `payoutPieces` | 5 / 3 | Money per hit / drops it is split into |
 | `cooldown` | 3 | Seconds off after a hit |
 | `dropPrefab` | MoneyDrop.prefab | |
@@ -832,7 +834,7 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - a payout of 20 in 5 pieces is split 16 + 1 + 1 + 1 + 1, the pieces start 0.286 - 0.714 from the point at 72° steps, moving outward at 0.893 - 2.857 u/s, and settle (exp(-7 t)); 2 in 5 pieces gives 2 pieces; pieces spawned against a wall end outside it;
 - a piece is not collected with the player 2.4 away, and is collected at 2.3 into the wallet; the gold counter shows "Gold: 12" and is hidden without a wallet;
 - the hole removes a walking, a flying and a corpse enemy (no score) and tallies them; it pays 20 in 5 drops exactly when the 5th falls in, then lets enemies pass and never pays again; the spawner refills the removed enemies; the player is unaffected;
-- a flying enemy bounces off the bullseye and pays 5 in 3 drops; it is off (another flying hit pays nothing) until the 3 s cooldown ends; a walking enemy pushed against it doesn't pay; the player's flight ends on it without paying.
+- the bullseye is a 0.25 x 0.08 box and `size` resizes its collider and `Visual` together (root scale stays 1); a flying enemy bounces off the face of the upright bullseye and pays 5 in 3 drops; it is off (another flying hit pays nothing) until the 3 s cooldown ends; a walking enemy pushed against it doesn't pay; the player's flight ends on it without paying.
 
 `BodySlingGlueTests.cs` (GluePuddle.prefab and BodySlingEnemy.prefab with wandering off; a fixed time per frame; objects built far from the origin):
 
