@@ -49,6 +49,8 @@ namespace BilliardSling.Tests
                 if (item != null)
                     Object.DestroyImmediate(item);
             created.Clear();
+            foreach (MoneyDrop drop in MoneyDrop.Active.ToArray())
+                Object.DestroyImmediate(drop.gameObject);
         }
 
         private void OnScoreGained(int amount, Vector2 position) => gained.Add(amount);
@@ -105,6 +107,33 @@ namespace BilliardSling.Tests
             result[1] = Spawn(position + offset);
             yield return null;
             Assert.AreSame(result[0].Group, result[1].Group, "the pair stuck");
+        }
+
+        private T Create<T>(string path, Vector2 position) where T : Component
+        {
+            T instance = Object.Instantiate(Load<T>(path), Origin + position, Quaternion.identity);
+            created.Add(instance.gameObject);
+            Physics2D.SyncTransforms();
+            return instance;
+        }
+
+        private void CreateSlowWall(Vector2 position, Vector2 size)
+        {
+            Wall wall = Create<Wall>("Assets/Prefabs/BodySling/SlowWall.prefab", position);
+            wall.Size = size;
+            Physics2D.SyncTransforms();
+        }
+
+        /// <summary>A full (non-sticky) vertical pair at the origin, launched to the right by an enemy at 18 u/s.</summary>
+        private IEnumerator LaunchedPair(BodySlingEnemy[] pair)
+        {
+            yield return Pair(Vector2.zero, new Vector2(0f, 0.999f), 2, pair);
+            BodySlingEnemy striker = Spawn(new Vector2(-3f, 0f));
+            striker.HitByBody(Vector2.right, 18f, 0f);
+            for (int i = 0; i < 50 && !pair[0].Group.IsFlying; i++)
+                yield return null;
+            Assert.IsTrue(pair[0].Group.IsFlying);
+            Object.DestroyImmediate(striker.gameObject);
         }
 
         private static float HealthOf(BodySlingEnemy enemy) => enemy.GetComponent<Health>().CurrentHealth;
@@ -448,6 +477,71 @@ namespace BilliardSling.Tests
             enemy.HitByBody(Vector2.right, 20f, 0f);
             Assert.IsNull(enemy.Group);
             Assert.AreEqual(new Vector2(20f, 0f), enemy.Velocity);
+        }
+
+        [UnityTest]
+        public IEnumerator SlowWall_PushesAnInertGroupOutAsOneBody()
+        {
+            var pair = new BodySlingEnemy[2];
+            yield return Pair(Vector2.zero, new Vector2(0.999f, 0f), 2, pair);
+            Vector2 offset = pair[1].Position - pair[0].Position;
+            CreateSlowWall(new Vector2(1.6f, 0f), new Vector2(0.5f, 4f)); // left face at 1.35: overlaps the right member
+            yield return Frames(5);
+            Assert.AreEqual(EnemyState.Stuck, pair[1].State);
+            Assert.LessOrEqual(pair[1].Position.x, Origin.x + 1.35f - 0.5f + 0.001f, "blocked like a walking enemy");
+            Assert.AreEqual(offset.x, (pair[1].Position - pair[0].Position).x, 0.001f, "moved as one");
+        }
+
+        [UnityTest]
+        public IEnumerator SlowWall_LetsAFlyingGroupThrough()
+        {
+            CreateSlowWall(new Vector2(1.5f, 0.5f), new Vector2(0.2f, 4f));
+            var pair = new BodySlingEnemy[2];
+            yield return LaunchedPair(pair);
+            BodySlingEnemy.GlueGroup group = pair[0].Group;
+            for (int i = 0; i < 200 && group.IsFlying; i++)
+                yield return null;
+            yield return Frames(5);
+            Assert.Greater(pair[0].Position.x, Origin.x + 1.6f + 0.5f, "passed through and stopped beyond it");
+            Assert.AreEqual(EnemyState.Stuck, pair[0].State);
+        }
+
+        [UnityTest]
+        public IEnumerator Bullseye_PaysWhenAFlyingGroupMemberHitsIt()
+        {
+            Bullseye bullseye = Create<Bullseye>("Assets/Prefabs/BodySling/Bullseye.prefab", new Vector2(2.6f, 0f));
+            var pair = new BodySlingEnemy[2];
+            yield return LaunchedPair(pair);
+            for (int i = 0; i < 100 && bullseye.IsActive; i++)
+                yield return null;
+            Assert.IsFalse(bullseye.IsActive, "hit by the group's lower member");
+            Assert.AreEqual(5, MoneyDrop.Active.Sum(drop => drop.Value));
+            Assert.Less(pair[0].Position.x, Origin.x + 2.6f - 0.125f - 0.5f + 0.01f, "the group bounced off it");
+        }
+
+        [UnityTest]
+        public IEnumerator PayoffHole_SwallowsOneMember_TheRestOfTheGroupStaysConsistent()
+        {
+            var pair = new BodySlingEnemy[2];
+            yield return Pair(Vector2.zero, new Vector2(0.999f, 0f), 3, pair);
+            BodySlingEnemy third = Spawn(new Vector2(-0.999f, 0f));
+            yield return null;
+            BodySlingEnemy.GlueGroup group = pair[0].Group;
+            Assert.AreEqual(3, group.Count);
+
+            PayoffHole hole = Create<PayoffHole>("Assets/Prefabs/BodySling/PayoffHole.prefab", Vector2.zero);
+            hole.transform.position = pair[1].Position + new Vector2(hole.Radius - 0.3f, 0f); // only the right member's centre is inside
+            yield return Frames(3);
+
+            Assert.IsTrue(pair[1] == null, "swallowed");
+            Assert.AreEqual(1, hole.Tally);
+            Assert.AreEqual(2, group.Count);
+            Assert.AreSame(group, pair[0].Group);
+            Assert.AreSame(group, third.Group);
+            Assert.AreEqual(EnemyState.Stuck, pair[0].State);
+            Assert.AreEqual(EnemyState.Stuck, third.State);
+            Assert.AreEqual(1, group.PointsLeft, "a point freed");
+            Assert.AreEqual(2, BodySlingEnemy.Active.Count);
         }
 
         [UnityTest]

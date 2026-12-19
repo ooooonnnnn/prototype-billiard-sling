@@ -130,8 +130,14 @@ namespace BilliardSling
             groupsToStep.Clear();
             groupsToStep.AddRange(groups);
             foreach (GlueGroup g in groupsToStep)
-                if (g.IsRigid && g.IsFlying && groups.Contains(g))
+            {
+                if (!g.IsRigid || !groups.Contains(g))
+                    continue;
+                if (g.IsFlying)
                     g.StepFlight(dt);
+                else
+                    g.PushOutOfWalls();
+            }
             GluePuddle.CheckAll(active);
         }
 
@@ -409,6 +415,7 @@ namespace BilliardSling
                         if (!member.TryGetWallContact(wallHits[i], out Vector2 normal, out float penetration))
                             continue;
                         Translate(normal * penetration);
+                        WallTouched?.Invoke(member, wallHits[i]);
 
                         float speedIntoWall = -Vector2.Dot(velocity, normal);
                         if (speedIntoWall <= 0f)
@@ -462,6 +469,21 @@ namespace BilliardSling
                     }
                 }
                 return false;
+            }
+
+            /// <summary>
+            /// A group at rest is blocked like walking enemies (Obstacle and SlowWall): each member's
+            /// overlap pushes the whole group out, e.g. when a flight through a slow wall stops inside it.
+            /// </summary>
+            internal void PushOutOfWalls()
+            {
+                foreach (BodySlingEnemy member in members)
+                {
+                    int count = Physics2D.OverlapCircle(member.position, member.Radius, walkingWallFilter, wallHits);
+                    for (int i = 0; i < count; i++)
+                        if (member.TryGetWallContact(wallHits[i], out Vector2 normal, out float penetration))
+                            Translate(normal * penetration);
+                }
             }
 
             /// <summary>Stops: members become inert; corpses are removed as usual.</summary>
