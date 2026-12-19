@@ -59,7 +59,7 @@ Assets/
     BodySling/BodySlingContract.cs   shared contract of the body sling variation: IBodySlingTarget, BodySlingEvents
     BodySling/BodySlingPlayer.cs     body sling player: walking, drag, launch, flight, enemy hits
     BodySling/BodySlingAimVisual.cs  aim visuals while dragging
-    BodySling/BodySlingEnemy.cs         body sling enemy: wander, launch simulation, impacts, damage
+    BodySling/BodySlingEnemy.cs         body sling enemy (2D physics engine): wander, launch slow-down, walls, impacts, damage
     BodySling/BodySlingEnemySettings.cs ScriptableObject with the tunables shared by those enemies
     BodySling/BodySlingEnemySpawner.cs  keeps 20 of them alive
     BodySling/ComboCounter.cs           bounce counter behind the action
@@ -69,7 +69,8 @@ Assets/
     Money/MoneyDrop.cs        gold drop: MoneyDrop.Spawn(prefab, position, amount, pieces), pickup by the player
     Money/MoneyWallet.cs      the scene's money total (gameplay object, one per scene)
     UI/GoldCounterText.cs     top-right "Gold: n" text (reads the MoneyWallet)
-    BodySling/BodySlingEnemy.Glue.cs    sticky enemies and stuck groups (partial of BodySlingEnemy)
+    BodySling/BodySlingEnemy.Glue.cs    sticky enemies and stuck groups (partial of BodySlingEnemy; compound group bodies)
+    BodySling/BodySlingGroupCollider.cs a member's collider on a stuck group's body (created at runtime)
     BodySling/GluePuddle.cs             glue puddle: glues enemies it touches, cooldown
     UI/PlayerSpeedText.cs     bottom-left "Speed: x.x" text (player Rigidbody2D speed)
     SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
@@ -100,6 +101,7 @@ Assets/
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
+  Physics/BodySlingEnemy.physicsMaterial2D  body sling enemies' material (restitution 0.45, friction 0)
   Tests/PlayMode/             PlayMode tests, assembly "BilliardSling.Tests.PlayMode"
   Settings/                   URP / renderer / input action assets from the template
   Settings/SlowMotionSettings.asset  slow-motion tunables used by Level01
@@ -187,7 +189,9 @@ Example: a player twice as big is `Visual` scale (2, 2, 1) and collider radius 1
   |---|---|---|---|---|
   | `Bouncy.physicsMaterial2D` | walls and obstacles (via the ObstacleBox/ObstacleCircle prefabs), enemies (Enemy.prefab collider), inanimate grabbables (Grabbable.prefab collider) | 0 | 0.85 | Mean / Multiply |
   | `Player.physicsMaterial2D` | Player prefab's CircleCollider2D | 0 | 0 | Mean / Multiply |
+  | `BodySlingEnemy.physicsMaterial2D` | BodySlingEnemy.prefab's CircleCollider2D (body sling scene) | 0 | 0.45 | Mean / Mean |
 
+  - Two body sling enemies bounce off each other at 0.45 (Mean of 0.45 and 0.45). Against walls the engine would combine their 0.45 with Bouncy's 0.85 by Multiply, but the enemy script replaces that bounce with its own `wallBounce` (0.65), see [Body sling enemies](#body-sling-enemies-bodyslingenemyprefab).
   - Bounce is multiplied: two Bouncy bodies bank at 0.85 x 0.85 ≈ 0.72 of the normal speed; the player (bounciness 0) doesn't bounce, so it rests against walls/obstacles without jitter. Friction 0 lets bodies slide along walls instead of sticking.
   - A collider with **no** material uses Unity's default (friction 0.4, bounciness 0, bounce combine Maximum); Maximum outranks Multiply, so such a body bounces off walls at 0.85. Give every body one of the materials above.
   - Bounces only happen above `Physics2D.bounceThreshold` (default 1 unit/s).
@@ -508,53 +512,49 @@ Pairs are the values at zero / full power. Alphas are as perceived (gamma space,
 
 ### Body sling enemies (BodySlingEnemy.prefab)
 
-A port of the reference game's enemies: harmless teal circles that wander, fly when the player's body hits them, bank off walls and knock each other into chains.
+The reference game's enemies, moved by Unity's 2D physics engine: harmless teal circles that wander, fly when the player's body hits them, bank off walls and knock each other into chains.
 
-- Prefab: layer `Enemy`; root (scale 1): kinematic Rigidbody2D (no interpolation), CircleCollider2D (radius 0.5, all layers excluded from contacts: found by queries, pushes nothing), `Health` (24), `BodySlingEnemy`. Children: `Visual` (Circle, #42c5bd, order 0) and `HealthBar` (orders 1 and 2), which is inactive until the first damage.
-- **Simulation**: custom, no physics-engine contact response. Once per frame, after the player's Update (execution order 10), all enemies are advanced together in steps of at most 1/120 s and a quarter unit. Each step resolves overlaps with `Obstacle` colliders (walking and standing enemies also `SlowWall` ones, see [Body sling walls](#body-sling-walls-wallprefab-slowwallprefab)) and other enemies, so nothing is skipped and the result doesn't depend on the frame rate.
-- **States**: *Wander* (random points; sidesteps and backs off near the object tagged `Player`; walking enemies push each other apart), *Launched*, *Stagger* (stands still), then Wander again. *Stuck*: member of a glued group at rest (see [Glue puddle](#glue-puddle-gluepuddleprefab)).
-- **Launch speeds are internal speeds**: the visible speed is `visibleSpeedFactor` x that. It falls linearly by `deceleration`; the launch ends below `stopSpeed` or after `maxLaunchDuration`.
-- **Walls** return `wallBounce` of the speed into the wall and damage the enemy by impact tier (none / bump / hit / crash, by speed into the surface).
-- **Enemy impacts** damage the struck enemy, launch it if it gets at least `minChainSpeed` and the chain is at most `maxChainDepth` launches deep, and bounce the striker back with a share of the damage.
+- **Prefab**: layer `Enemy`; root (scale 1): dynamic Rigidbody2D (mass 1, gravity 0, no damping, rotation frozen, Continuous collision, Interpolate, never sleeps), CircleCollider2D (radius 0.5, `BodySlingEnemy.physicsMaterial2D`: restitution 0.45, friction 0), `Health` (240), `BodySlingEnemy`. Children: `Visual` (Circle, #42c5bd, order 0) and `HealthBar` (orders 1 and 2), which is inactive until the first damage.
+- **Contacts**: the collider's own include / exclude layers (not the global matrix) let it touch only `Enemy`, `Obstacle` and, while walking, standing or resting, `SlowWall` colliders; flying enemies pass slow walls. The player's body excludes `Enemy`, so the player and the enemies never push each other. Enemy-to-enemy contacts are resolved by the engine (equal masses, restitution 0.45), so momentum is conserved; there is no custom speed transfer, chain-depth limit or mass rule.
+- **Units**: the settings keep the reference's internal speeds; the engine works with visible speeds = internal x `visibleSpeedFactor` (0.75). E.g. a full-power body hit (internal 43.57) launches at 32.7 u/s and slows down by 8.18 u/s².
+- **States**: *Wander* (walks toward random points: the script sets the walking velocity each physics step; sidesteps and backs off near the object tagged `Player`), *Launched* (flies with the engine; the script only applies the reference's linear slow-down: a constant force against the motion, `deceleration` x 0.75), *Stagger* (stands still), then Wander again. *Stuck*: member of a glued group at rest (see [Glue puddle](#glue-puddle-gluepuddleprefab)). A launch ends below `stopSpeed` (visible 1.875 u/s) or after `maxLaunchDuration`, followed by `postLaunchStagger`.
+- **Walls** (`Obstacle` colliders, also the bullseye): the engine keeps flying enemies from passing them (continuous collision); the script then sets the speed away from the wall to `wallBounce` x the speed into it (friction 0 keeps the sideways speed), and damages the enemy by impact tier (speed into the wall, internal units), at most once per `wallDamageCooldown`.
+- **Enemy impacts**: when a launched enemy (or a flying corpse) touches another enemy, the tier comes from their relative speed along the contact before the engine resolved it (internal units: x 1/0.75). At least a bump: the struck enemy takes `impactDamage` (plus the striker's multi-hit bonus), the striker `selfDamageRatio` of it, `BodySlingEvents.Bounced` is raised, and the same pair can't impact again for `pairCooldown`. The struck enemy flies on with the speed the engine gave it (state Launched, `ChainDepth` = striker's + 1) if that is at least the stop speed, otherwise it staggers for `impactStagger`. Walking enemies touching each other are just separated by the engine.
 - **Death**: killed while flying, it turns dark blue, keeps flying and hitting others, and is removed when it stops. Otherwise it is removed at once.
 - **Score** (`ScoreEvents.Gain`): `hitScore` for damaging a live enemy with the player's body or a launched enemy, `killScore` instead if that kills it. Wall and self-damage never score.
-- `HitByBody` (`IBodySlingTarget`) launches, then damages. `BodySlingEvents.Bounced` is raised for every wall or enemy impact of at least the bump tier.
-- `BodySlingEnemy.WallTouched(enemy, collider)` (static event) is raised whenever a launched enemy touches an `Obstacle` collider, in the step it is pushed out of it (used by the [bullseye](#bullseye-bullseyeprefab)).
+- `HitByBody` (`IBodySlingTarget`) sets the velocity to the launch speed x 0.75 along the flight direction (state Launched, `ChainDepth` 0), then damages. `BodySlingEvents.Bounced` is raised for every wall or enemy impact of at least the bump tier.
+- `BodySlingEnemy.WallTouched(enemy, collider)` (static event) is raised from the physics contact whenever a launched enemy (alone or a member of a flying group) touches an `Obstacle` collider (used by the [bullseye](#bullseye-bullseyeprefab)).
+- Read-only: `State`, `Position` / `Velocity` (physics; in a rigid group the group's body), `ChainDepth`, `Mass` (1, or the group's), `Active`, `AnyLaunched`.
 
 #### Tunable values (BodySlingEnemySettings.asset; Assets > Create > Billiard Sling > Body Sling Enemy Settings)
 
+Speeds marked internal are multiplied by `visibleSpeedFactor` for the engine.
+
 | Field | Default | Meaning |
 |---|---|---|
-| `wanderSpeed` | 1.571 | Walking speed, units/s |
+| `wanderSpeed` | 1.571 | Walking speed, units/s (visible) |
 | `wanderDistance` | 2.07 - 5.54 | Distance of a new wander point |
 | `wanderInterval` | 1.9 - 3.4 | Seconds until a new point is picked anyway |
 | `wanderReachedDistance` | 0.393 | Closer than this counts as reached |
 | `arenaMargin` | 0.25 | Gap between wander points (enemy edge) and the arena's edge |
 | `sidestepRange` / `sidestepSpeed` | 1.893 - 3.929 / 0.607 | Player distance band for sidestepping / speed at its near end |
 | `retreatDistance` / `retreatSpeed` | 1.714 / 0.679 | Backs off from a player closer than this / speed |
-| `separation` | 0.65 | Share of an overlap each walking enemy is pushed out per step |
-| `visibleSpeedFactor` | 0.75 | Visible speed / internal launch speed |
-| `deceleration` | 10.902 | Internal speed lost per second |
-| `stopSpeed` / `maxLaunchDuration` | 2.5 / 3.8 | A launch ends below this speed / after this time |
+| `visibleSpeedFactor` | 0.75 | Visible speed / internal speed |
+| `deceleration` | 10.902 | Internal speed lost per second while flying (or resting in a group) |
+| `stopSpeed` / `maxLaunchDuration` | 2.5 / 3.8 | A launch ends below this internal speed / after this time |
 | `postLaunchStagger` | 0.45 | Seconds standing still after a launch |
-| `minImpactSpeed` / `bumpMaxSpeed` / `hitMaxSpeed` | 2.143 / 7.857 / 17.143 | Tier limits: none, bump, hit, crash |
-| `wallBounce` | 0.65 | Share of the speed into a wall that is returned |
+| `minImpactSpeed` / `bumpMaxSpeed` / `hitMaxSpeed` | 2.143 / 7.857 / 17.143 | Tier limits (internal speed into the surface): none, bump, hit, crash |
+| `wallBounce` | 0.65 | Share of the speed into an Obstacle collider that is returned |
 | `wallDamage` | 1 / 4 / 10 | By tier (bump / hit / crash) |
 | `wallDamageCooldown` | 0.06 | Seconds between two wall damages |
-| `transfer` | 0.40 / 0.75 / 0.93 | Share of the impact speed passed on, by tier |
-| `transferBoost` / `maxTransfer` | 1.15 / 1.05 | Multiplies `transfer` / limit of the product |
-| `maxChainSpeed` / `minChainSpeed` | 38.571 / 6.4286 | Speed limit of impacts / least speed that launches |
-| `maxChainDepth` | 3 | Launches in a row an impact can pass on |
 | `impactDamage` | 5 / 17 / 34 | To the struck enemy, by tier |
 | `multiHitBonus` / `maxMultiHitBonus` | 0.15 / 0.45 | Extra damage per enemy already hit in this launch / limit |
 | `selfDamageRatio` | 0.22 | Share of the impact damage the striker takes |
-| `impactStagger` | 0.25 / 0.5 / 0.8 | Stagger of a struck enemy that isn't launched, by tier |
-| `rebound` / `minReboundSpeed` | 0.4225 / 1.786 | Striker's bounce-back as a share of the impact speed / least speed |
-| `sidewaysKeep` | 0.59 / 0.59 / 0.69 | Share of the sideways speed the striker keeps, by tier |
-| `pairCooldown` | 0.16 | Seconds before the same two enemies can hit again |
+| `impactStagger` | 0.25 / 0.5 / 0.8 | Stagger of a struck enemy left slower than the stop speed, by tier |
+| `pairCooldown` | 0.16 | Seconds before the same two enemies can impact again |
 | `hitScore` / `killScore` | 5 / 15 | Score for a damaging hit / for a killing hit (total) |
 
-On the prefab: `Health.maxHealth` 24, `BodySlingEnemy.deadColor` (0.08, 0.1, 0.35).
+Enemy-to-enemy restitution (0.45) and friction (0) are on `BodySlingEnemy.physicsMaterial2D`. On the prefab: `Health.maxHealth` 240, `BodySlingEnemy.deadColor` (0.08, 0.1, 0.35).
 
 ### Body sling spawner (BodySlingEnemySpawner)
 
@@ -577,9 +577,9 @@ Component for an empty object in the scene. Fills the arena at the start, then t
 Rectangular walls for the body sling scene (`Assets/Prefabs/BodySling/`). Root (scale 1): BoxCollider2D (static, **Bouncy** material, like the arena walls) and `Wall`; child `Visual` (Square sprite). Rotate the root freely.
 
 - **Resize with `Wall.size`** (width, height in units) on the root: it sets the collider size and the `Visual` scale together, in the Editor as soon as the field changes (prefab or instance) and at runtime (also through the `Size` property). Don't edit the collider or the `Visual` scale by hand. Default 1 x 4.
-- **Wall.prefab** — layer `Obstacle`, grey like the arena walls (sorting order 0). Blocks everything: the player (walking, dragging, ends a flight) and enemies (pushes walkers out; launched enemies bounce off it with the arena walls' bounce and damage).
-- **SlowWall.prefab** — layer **`SlowWall`** (user layer 9), semi-transparent grey (alpha 0.35, sorting order -1: drawn below enemies). Blocks the player always (in the player's `wallMask`) and enemies that walk or stand (Wander, Stagger: pushed out like at a wall), but launched enemies fly through it at any speed and never bounce off it. An enemy that lands inside one is pushed out once it stands. The spawner keeps spawn points clear of it.
-- The `SlowWall` layer is only used through these queries. The Physics 2D collision matrix is unchanged; no Level01 object is on it, so Level01 is not affected.
+- **Wall.prefab** — layer `Obstacle`, grey like the arena walls (sorting order 0). Blocks everything: the player (walking, dragging, ends a flight) and enemies (a physics contact for every enemy; launched enemies bounce off it with the arena walls' bounce and damage).
+- **SlowWall.prefab** — layer **`SlowWall`** (user layer 9), semi-transparent grey (alpha 0.35, sorting order -1: drawn below enemies). Blocks the player always (in the player's `wallMask`) and enemies that walk, stand or rest in a glued group (their collider includes `SlowWall` then), but launched enemies (and flying groups) exclude it: they fly through at any speed and never bounce off it. An enemy that lands inside one is pushed out by the engine once it stands. The spawner keeps spawn points clear of it.
+- The Physics 2D collision matrix is unchanged: the enemies switch `SlowWall` on and off in their own collider's include / exclude layers. No Level01 object is on it, so Level01 is not affected.
 
 ### Combo counter (ComboCounter.prefab)
 
@@ -642,16 +642,16 @@ A small solid target, 0.25 units across (a quarter of an enemy's diameter). Root
 
 ### Glue puddle (GluePuddle.prefab)
 
-A flat glue blob on the floor that makes enemies sticky. Code: `GluePuddle.cs` (the puddle) and `BodySlingEnemy.Glue.cs` (a partial of `BodySlingEnemy`: sticky enemies and stuck groups, `BodySlingEnemy.GlueGroup`).
+A flat glue blob on the floor that makes enemies sticky. Code: `GluePuddle.cs` (the puddle), `BodySlingEnemy.Glue.cs` (a partial of `BodySlingEnemy`: sticky enemies and stuck groups, `BodySlingEnemy.GlueGroup`) and `BodySlingGroupCollider.cs` (a member's collider on a group's body, created at runtime).
 
-- **Prefab**: root (scale 1) with `GluePuddle` (all tunables); child `Visual` (Circle, #E8D98A, sorting order -5: below enemies and the player, above the combo counter), scaled to the radius by the script. No collider: contacts are distance tests run in every step of the enemy simulation, so a flying enemy can't skip it.
+- **Prefab**: root (scale 1) with `GluePuddle` (all tunables); child `Visual` (Circle, #E8D98A, sorting order -5: below enemies and the player, above the combo counter), scaled to the radius by the script. No collider: contacts are distance tests run in every physics step, so a flying enemy can't skip it.
 - **Gluing**: any contact (circles overlapping) with a body sling enemy, walking or flying, alone or in a group, a corpse in flight included. The player never triggers it. An enemy alone gets a group of 1 with capacity `stickCount` (n); a group of k that touches it gets capacity n + k (replacing its old one). The puddle then hides for `cooldown` seconds and returns (if an enemy is on it then, it glues it at once).
-- **Stick points** left = capacity - group size (never below 0); stickiness belongs to the whole group. While a group has at least 1 point left, any contact between one of its members and another enemy (walking or flying, alone or in a group) merges the two, even beyond the capacity; the merged group keeps the larger capacity of the two. A group with no points left stays together but no longer sticks. Walls never stick.
-- **A sticky enemy alone** (group of 1) behaves like any other enemy (wanders, flies, hits) but sticks on contact. **Two or more are a rigid group**: inert (no wandering, state *Stuck*); walking enemies are pushed out of it, it doesn't give way. It moves only when hit, as one body (the members keep their offsets), with the launched-flight rules of a single enemy: linear decay, wall bounces with the member that touches the wall (its tiered wall damage, one wall-damage cooldown for the group), chain impacts by the member that touches another enemy, `Bounced` events; the launch an impact passes on to any member moves the whole group (see *Mass*). Then it stays where it stopped.
-- **Mass**: an enemy has mass 1, a rigid group its member count (`BodySlingEnemy.Mass`). The reference's impact rules are for equal masses; for unequal ones the impulse exchanged is scaled like a physical collision's, by the reduced mass relative to the equal case (2·m1·m2 / (m1 + m2)). The launch passed on to the struck one is x 2·ms / (ms + mo), and the striker's velocity change along the contact normal (and its sideways loss) x 2·mo / (ms + mo). For equal masses both are 1, so single enemies behave exactly as before. Example: a group of 2 struck by an enemy gets 2/3 of the launch a single enemy would get, and the striker rebounds harder; a group of 2 striking an enemy launches it 4/3 as fast and keeps moving forward. Damage, sticking (count-weighted average velocity = momentum), bursts and walls don't depend on mass.
-- **A stick during a flight** replaces the impact: no damage, no secondary launch; the merged group goes on with the count-weighted average velocity (equal masses; at rest = 0) and one `Bounced` is raised. Below `stopSpeed` it stops at once.
-- **Body hit** (`HitByBody`, the player flying into any member): the group bursts. It dissolves (no stickiness left) and every member is launched (state *Launched*, chain depth 0) straight away from the group's centre at the burst speed of the puddle that glued it last; the member that was hit also takes the body hit's damage and scores as usual. A sticky enemy alone just loses its stickiness and is launched as usual. (Other members the same flight sweeps through afterwards are hit as ordinary enemies.)
-- **Walls, bullseye, payoff hole**: a group at rest is blocked like walking enemies (`Obstacle` and `SlowWall`): a member overlapping a wall pushes the whole group out (e.g. when a flight through a slow wall stops inside it). A flying group, like a flying enemy, bounces only off `Obstacle` and passes slow walls. A flying member touching an `Obstacle` collider raises `BodySlingEnemy.WallTouched` like a flying enemy, so a bullseye pays for it. A member removed by a payoff hole (or destroyed any other way) leaves its group: the rest stays a group (a freed stick point), or the last one goes on alone.
+- **Stick points** left = capacity - group size (never below 0); stickiness belongs to the whole group. While a group has at least 1 point left, any physics contact between one of its members and another enemy (walking or flying, alone or in a group) merges the two, even beyond the capacity; the merged group keeps the larger capacity of the two. A group with no points left stays together but no longer sticks. Walls never stick.
+- **A sticky enemy alone** (group of 1) behaves like any other enemy (wanders, flies, hits) but sticks on contact.
+- **Two or more are a rigid group**: one compound dynamic Rigidbody2D (a scene-root object named `GlueGroup`, mass = member count, the enemies' body settings) carries a copy of each member's collider at its offset (`BodySlingGroupCollider`, forwarding contacts and body hits to the member); the members' own bodies are switched off and their transforms follow (interpolated). So the engine resolves every contact against the whole group's mass: a group of 2 struck head-on by an enemy gets (1 + 0.45) / 3 of its speed, a group of 2 striking an enemy knocks it to (1 + 0.45) x 2/3 of its speed and keeps going forward. Inert (state *Stuck*): no walking, only the linear slow-down (it can be nudged by walkers); it flies (members *Launched*) while it is faster than the stop speed after being struck, with the flight rules of a single enemy (slow-down, `maxLaunchDuration`, wall bounce and tiered wall damage of the touching member with one wall-damage cooldown for the group, impacts and damage by the touching member, `Bounced` events), then rests where it stopped.
+- **A stick replaces the impact**: no damage. The engine has already resolved the contact (a bounce, which conserves momentum); the merged group goes on with the total momentum over the total mass (a flier sticking to a still enemy: half its speed), and one `Bounced` is raised if either part was flying. Below the stop speed it rests at once.
+- **Body hit** (`HitByBody`, the player flying into any member): the group bursts. Its body is removed, every member gets its own body back and is launched (state *Launched*, chain depth 0) straight away from the group's centre at the burst speed of the puddle that glued it last (x 0.75 for the engine); the member that was hit also takes the body hit's damage and scores as usual. A sticky enemy alone just loses its stickiness and is launched as usual. (Other members the same flight sweeps through afterwards are hit as ordinary enemies.)
+- **Walls, bullseye, payoff hole**: a group at rest or flying collides like a single enemy in the same state (rest: `Obstacle` and `SlowWall`; flying: `Obstacle` only, passing slow walls); a flying member touching an `Obstacle` collider raises `BodySlingEnemy.WallTouched`, so a bullseye pays for it. A member removed by a payoff hole (or destroyed any other way) leaves its group with its own body: the rest stays a group (a freed stick point), or the last one goes on alone.
 - **Death**: a member killed in flight stays in the group (a corpse) until the group stops, then is removed as usual; a member killed at rest is removed at once. When a group is down to one member, that one goes on alone (a group of 1 that keeps the capacity).
 - **Tint**: a glued enemy's `Visual` takes the puddle's colour (its `Visual` sprite colour) while its group has stick points left, a fainter version (halfway to the enemy's own colour) with none left, and its own colour again once it is out of any group (burst, the rest of its group gone). The dead colour wins over the tint.
 
@@ -659,7 +659,7 @@ A flat glue blob on the floor that makes enemies sticky. Code: `GluePuddle.cs` (
 |---|---|---|
 | `stickCount` | 3 | n: capacity given to an enemy alone (a group of k gets n + k) |
 | `cooldown` | 5 | Seconds the puddle is gone after gluing |
-| `burstSpeed` | 25 | Internal launch speed of the members when the player bursts a group |
+| `burstSpeed` | 25 | Internal launch speed of the members when the player bursts a group (visible 18.75) |
 | `radius` | 1 | Radius of the puddle, units |
 | `visual` | `Visual` | Circle sprite scaled to the radius, hidden during the cooldown |
 
@@ -800,17 +800,18 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 
 - the prefabs: Wall on Obstacle with the Bouncy material, SlowWall on SlowWall; `Size` sets the collider and `Visual` and the root keeps scale 1;
 - a wandering enemy penned in by four slow walls never leaves the pen;
-- a launched enemy flies through a slow wall as far as with no wall, with no bounce or damage, and walks on afterwards;
+- a launched enemy flies through a slow wall about as far as with no wall (within 3 %), with no bounce or damage, and walks on afterwards;
 - a Wall returns 0.65 of a launched enemy's speed into it and deals the 'hit' tier damage, like the arena walls;
 - a slow wall stops the walking player, limits the drag (and its power), and ends a full-power flight.
 
-`BodySlingEnemyTests.cs` (BodySlingEnemy.prefab with wandering off; a fixed time per frame through `Time.captureDeltaTime`, reset in TearDown):
+`BodySlingEnemyTests.cs` (BodySlingEnemy.prefab with wandering off unless noted; one physics step per frame through `Time.captureDeltaTime`, reset in TearDown):
 
-- launch distance, duration and visible top speed match the spec at 20, 50 and 144 fps, followed by a stagger;
-- a wall returns 0.65 of the speed into it, deals its tier's damage and scores nothing; the fastest launch never passes a thin wall or an enemy;
-- a head-on hit transfers speed and damage as specified and scores 5 for the struck enemy only; a chain stops launching after depth 3 and each kill scores 15;
+- the prefab is a dynamic body (mass 1, no gravity or damping, rotation frozen, continuous, interpolated) with restitution 0.45, friction 0, layer Enemy, health 240;
+- a body hit at internal 19.286 and 43.572 launches at 0.75 x that, slows down linearly by 8.18 u/s² and travels / lasts as in the reference within 3 % / 2 steps (measured 12.42 u in 1.54 s and 64.77 u in 3.78 s, reference 12.58 / 1.54 and 65.09 / 3.77), then staggers and walks again; a wandering enemy walks at 1.571 u/s;
+- a wall returns 0.65 of the speed into it (sideways speed kept), deals its tier's damage and scores nothing; the fastest launch never passes a 0.05-thick wall or an enemy;
+- a head-on hit on a still enemy conserves momentum within 5 % with restitution 0.45 (measured 9.71 / 9.87, 0.443), launches it one link deeper, deals the 'hit' tier damage and self damage and scores 5 for the struck enemy only; a soft bump leaves the struck enemy staggering, standing still; a full-power launch along a row of 4 chains them at depths 0 - 3;
 - an enemy killed in flight keeps flying and hitting, then disappears;
-- the health bar shows only once damaged; the collider is found by queries but doesn't push a dynamic body.
+- the health bar shows only once damaged; the collider is found by queries and has no contact with other layers.
 
 `BodySlingSpawnerAndComboTests.cs`:
 
@@ -834,16 +835,16 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 - the hole removes a walking, a flying and a corpse enemy (no score) and tallies them; it pays 20 in 5 drops exactly when the 5th falls in, then lets enemies pass and never pays again; the spawner refills the removed enemies; the player is unaffected;
 - a flying enemy bounces off the bullseye and pays 5 in 3 drops; it is off (another flying hit pays nothing) until the 3 s cooldown ends; a walking enemy pushed against it doesn't pay; the player's flight ends on it without paying.
 
-`BodySlingGlueTests.cs` (GluePuddle.prefab and BodySlingEnemy.prefab with wandering off; a fixed time per frame; objects built far from the origin):
+`BodySlingGlueTests.cs` (GluePuddle.prefab and BodySlingEnemy.prefab with wandering off; one physics step per frame; objects built far from the origin):
 
 - the prefab's root holds the tunables (defaults 3, 5 s, 25, radius 1) and the visual matches the radius;
 - a walking enemy touching the puddle becomes sticky with capacity n and keeps wandering; the puddle hides, ignores a flyer during the cooldown, then returns and catches a fast flyer (which keeps flying);
 - a group of 2 touching it gets capacity n + 2;
-- sticking on contact up to the capacity; with no points left a walker doesn't stick and is pushed out, the group doesn't move; a sticky enemy with 1 point sticks to a full group (beyond the capacity), and a merge keeps the larger capacity;
-- a group hit by a launched enemy flies as one rigid body (offsets kept), takes the chain impact, bounces off a wall with 0.65 of the speed into it, then stays put, inert;
+- sticking on contact up to the capacity; with no points left a walker doesn't stick and is pushed out, the group hardly moves; a sticky enemy with 1 point sticks to a full group (beyond the capacity), and a merge keeps the larger capacity;
+- a group hit by a launched enemy flies as one rigid body (offsets kept), takes the impact, bounces off a wall with 0.65 of the speed into it, then stays put, inert;
 - a member killed in flight stays in the group until it stops, then is removed and the survivor goes on alone;
-- a flyer sticking to a sticky enemy deals no damage, raises one Bounced and the pair goes on at half its speed;
-- mass: a group of 2 struck by an enemy gets 2/3 of the single-enemy launch and the striker rebounds by 4/3 of its usual change; a group of 2 striking an enemy launches it 4/3 as fast and doesn't bounce back;
+- a flyer sticking to a still sticky enemy deals no damage, raises one Bounced, and the pair goes on at half its speed (momentum within 5 %; measured 10.68 for 21.52), flying on with only the linear slow-down;
+- momentum: an enemy striking a group of 2 head-on conserves it within 5 % with restitution 0.45 (measured 9.55 / 9.71, 0.442); a group of 2 striking an enemy conserves it, knocks it to (1 + 0.45) x 2/3 of the group's speed (measured 12.76 for 13.36) and keeps going forward;
 - tint: glue colour while sticky, fainter with no points left, own colour after a burst, dead colour for a corpse;
 - a body hit bursts a group of 3 radially at the burst speed, clears the stickiness and damages (and scores) only the member hit; a body hit on a sticky enemy alone launches it normally and clears its stickiness;
 - a slow wall pushes an inert group out as one body, and lets a flying group through; a flying group's member hitting a bullseye makes it pay (and bounces the group); a payoff hole swallowing one member of a group of 3 leaves a consistent group of 2;
