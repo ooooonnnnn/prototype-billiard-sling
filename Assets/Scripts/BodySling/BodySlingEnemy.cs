@@ -65,6 +65,12 @@ namespace BilliardSling
         private int enemiesHit;
         private float wallDamageReadyTime;
 
+        /// <summary>
+        /// A launched enemy (also a flying corpse) touched an Obstacle collider; raised in the step it is
+        /// pushed out of it, before it bounces.
+        /// </summary>
+        public static event System.Action<BodySlingEnemy, Collider2D> WallTouched;
+
         /// <summary>All enemies in play, including launched corpses.</summary>
         public static IReadOnlyList<BodySlingEnemy> Active => active;
 
@@ -310,6 +316,7 @@ namespace BilliardSling
                 if (!TryGetWallContact(wallHits[i], out Vector2 normal, out float penetration))
                     continue;
                 position += normal * penetration;
+                WallTouched?.Invoke(this, wallHits[i]);
 
                 float speedIntoWall = -Vector2.Dot(velocity, normal);
                 if (speedIntoWall <= 0f)

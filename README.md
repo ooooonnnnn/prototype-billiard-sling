@@ -63,6 +63,11 @@ Assets/
     BodySling/BodySlingEnemySettings.cs ScriptableObject with the tunables shared by those enemies
     BodySling/BodySlingEnemySpawner.cs  keeps 20 of them alive
     BodySling/ComboCounter.cs           bounce counter behind the action
+    BodySling/PayoffHole.cs             hole that swallows enemies and pays out once at a threshold
+    BodySling/Bullseye.cs               small solid target that pays when a flying enemy hits it
+    Money/MoneyDrop.cs        gold drop: MoneyDrop.Spawn(prefab, position, amount, pieces), pickup by the player
+    Money/MoneyWallet.cs      the scene's money total (gameplay object, one per scene)
+    UI/GoldCounterText.cs     top-right "Gold: n" text (reads the MoneyWallet)
     UI/PlayerSpeedText.cs     bottom-left "Speed: x.x" text (player Rigidbody2D speed)
     SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
     SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
@@ -81,6 +86,11 @@ Assets/
   Prefabs/UI/ControlsGuide.prefab  controls guide text + hint text, for a Screen Space Overlay canvas
   Prefabs/BodySling/BodySlingEnemy.prefab  body sling enemy
   Prefabs/BodySling/ComboCounter.prefab    bounce counter (plus its outline shader and two materials)
+  Prefabs/BodySling/PayoffHole.prefab      payoff hole
+  Prefabs/BodySling/Bullseye.prefab        bullseye
+  Prefabs/MoneyDrop.prefab       gold drop (GoldNugget sprite)
+  Prefabs/UI/GoldCounter.prefab  top-right gold counter text, for a Screen Space Overlay canvas
+  Sprites/GoldNugget.png      flat two-tone gold nugget (the reference's shape), 0.64 units across
   Sprites/Circle.png          white circle, 128 px at 128 PPU = 1 world unit; tinted by SpriteRenderer
   Sprites/Square.png          white square, same size/PPU as Circle.png
   Physics/Bouncy.physicsMaterial2D  shared billiard-like material (walls, obstacles, enemies)
@@ -116,7 +126,7 @@ Root objects are grouped by empty separator objects named `--- <group> ---` (at 
 - **ScoreKeeper** — the `ScoreKeeper` component (see [Score](#score)), wired to `ScoreHUD/ScoreText` inside the prefab.
 - **ScoreHUD** — canvas with the score text (top centre).
 - **SlowMotionCanvas** — canvas with the "slow-mo available" text (top right). Only the text: the `SlowMotion` logic object is not in the prefab.
-- **HUDCanvas** — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080, match 0.5); children are linked prefab instances: `PlayerSpeedText` (bottom left, see [Player speed text](#player-speed-text-playerspeedtextprefab)) and `ControlsGuide` (guide top left, hint top centre, see [Controls guide](#controls-guide-controlsguideprefab)).
+- **HUDCanvas** — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080, match 0.5); children are linked prefab instances: `PlayerSpeedText` (bottom left, see [Player speed text](#player-speed-text-playerspeedtextprefab)) `ControlsGuide` (guide top left, hint top centre, see [Controls guide](#controls-guide-controlsguideprefab)) and `GoldCounter` (top right, under the "slow-mo available" text, see [Gold counter](#gold-counter-goldcounterprefab)).
 
 To use it in a new scene: delete the scene's default Main Camera, then place one instance at the origin with scale 1. The scene still needs its own Global Light 2D, level and player (tag `Player`, which the speed text looks up). For slow motion, add an object with `SlowMotion`, set its `settings`, and point `availableIndicator` at the instance's `SlowMotionCanvas/SlowMoAvailableText`; without slow motion, deactivate `SlowMotionCanvas` on the instance, since the text is otherwise always shown.
 
@@ -495,6 +505,7 @@ A port of the reference game's enemies: harmless teal circles that wander, fly w
 - **Death**: killed while flying, it turns dark blue, keeps flying and hitting others, and is removed when it stops. Otherwise it is removed at once.
 - **Score** (`ScoreEvents.Gain`): `hitScore` for damaging a live enemy with the player's body or a launched enemy, `killScore` instead if that kills it. Wall and self-damage never score.
 - `HitByBody` (`IBodySlingTarget`) launches, then damages. `BodySlingEvents.Bounced` is raised for every wall or enemy impact of at least the bump tier.
+- `BodySlingEnemy.WallTouched(enemy, collider)` (static event) is raised whenever a launched enemy touches an `Obstacle` collider, in the step it is pushed out of it (used by the [bullseye](#bullseye-bullseyeprefab)).
 
 #### Tunable values (BodySlingEnemySettings.asset; Assets > Create > Billiard Sling > Body Sling Enemy Settings)
 
@@ -563,6 +574,49 @@ World Space Canvas (sorting order -10, behind player and enemies; scale 1/28, so
 | `growthPerBounce` | 0.021 | Scale added per bounce (at most 35) |
 | `tremble` | 1.35 | Constant tremble added per 5 bounces, pixels |
 
+### Money (MoneyDrop.prefab, MoneyWallet)
+
+Port of the reference's gold drops (no upgrades, combo money boost, magnet field or pull animation).
+
+- `MoneyDrop.Spawn(MoneyDrop prefab, Vector2 position, int amount, int pieces)` — the API every money source calls. Pieces start at evenly spaced angles from a random phase (angle = phase + i x 360° / pieces), `spawnDistance` from the point, moving outward at `spawnSpeed`. The first piece carries amount - pieces + 1, the others 1 (pieces is limited to the amount). Each frame a piece moves, its velocity is multiplied by exp(-`drag` x dt), and while it still moves it is pushed out of `wallMask` colliders (also right after spawning).
+- Pieces then lie on the floor until the centre of the object tagged `Player` is within `pickupRadius`: the value is credited to the scene's `MoneyWallet` at once and the piece is removed (without a wallet the money is lost).
+- `MoneyWallet` — component for an empty object in the scene's `--- Gameplay ---` group (not in BaseLevelObjects: no UI). `Total`, `Add(amount)`, `Changed` event; `MoneyWallet.Current` is the enabled one.
+- Prefab: root (scale 1) with `MoneyDrop`; child `Visual` (GoldNugget sprite, #ffcf59 / #b57a29, sorting order -1: below enemies). No collider.
+
+| Field (MoneyDrop.prefab) | Default | Meaning |
+|---|---|---|
+| `radius` | 0.25 | Radius against walls |
+| `pickupRadius` | 2.321 | Collected when the player's centre is this close |
+| `spawnDistance` | 0.286 - 0.714 | Distance of a new piece from the payout point |
+| `spawnSpeed` | 0.893 - 2.857 | Its initial speed, outward (units/s) |
+| `drag` | 7 | Velocity x exp(-drag x dt) |
+| `wallMask` | Obstacle | Pushed out of these |
+
+### Payoff hole (PayoffHole.prefab)
+
+A dark circle on the floor. Every body sling enemy (walking, flying or a flying corpse) whose centre comes within `radius` of its centre is removed (no score, no death) and tallied; the player is never affected. When the tally reaches `threshold` it pays out `payoutAmount` in `payoutPieces` drops at its centre, once, and becomes inactive (dimmer colour): objects then pass over it. Removed enemies leave `BodySlingEnemy.Active` at once and the spawner refills them as usual.
+
+Prefab: root (scale 1) with `PayoffHole` (runs after the enemies each frame); child `Visual` (Circle, sorting order -5, scaled to the radius). No collider.
+
+| Field (PayoffHole) | Default | Meaning |
+|---|---|---|
+| `radius` | 1 | Radius of the hole |
+| `threshold` | 5 | Enemies swallowed before it pays out and closes |
+| `payoutAmount` / `payoutPieces` | 20 / 5 | Money paid out / drops it is split into |
+| `dropPrefab` | MoneyDrop.prefab | |
+| `visual`, `activeColor` / `inactiveColor` | Visual, (0.03, 0.04, 0.07) / same at alpha 0.35 | |
+
+### Bullseye (Bullseye.prefab)
+
+A small solid target, 0.25 units across (a quarter of an enemy's diameter). Root (scale 1, layer `Obstacle`): static Rigidbody2D, CircleCollider2D (radius 0.125, Bouncy material), `Bullseye`; child `Visual` (Circle, sorting order 0). As an Obstacle, flying enemies bounce off it with the normal wall rules (including wall damage) and the player's flight ends on it. A flying enemy (also a flying corpse) touching it pays out `payoutAmount` in `payoutPieces` drops at its centre and turns it off for `cooldown` seconds (dimmer colour; it stays solid). Walking enemies pushed against it and the player never pay. Hits are seen through `BodySlingEnemy.WallTouched` (raised whenever a launched enemy touches an Obstacle collider).
+
+| Field (Bullseye) | Default | Meaning |
+|---|---|---|
+| `payoutAmount` / `payoutPieces` | 5 / 3 | Money per hit / drops it is split into |
+| `cooldown` | 3 | Seconds off after a hit |
+| `dropPrefab` | MoneyDrop.prefab | |
+| `visual`, `activeColor` / `inactiveColor` | Visual, (1, 0.33, 0.27) / (0.4, 0.2, 0.2) | |
+
 ## UI
 
 ### Player speed text (PlayerSpeedText.prefab)
@@ -572,6 +626,12 @@ World Space Canvas (sorting order -10, behind player and enemies; scale 1/28, so
 `Assets/Prefabs/UI/PlayerSpeedText.prefab`: one object — RectTransform anchored and pivoted bottom-left, at (20, 20) (20 px margin), 400 x 50; legacy `Text` (built-in LegacyRuntime font, size 32, white, lower left, overflow on, not a raycast target, shows `Speed: 0.0`) and `PlayerSpeedText` (`text` = that Text, `body` empty).
 
 Placement: a child of any Screen Space Overlay canvas (CanvasScaler 1920 x 1080); it sits in the canvas's bottom-left corner. In Level01: instance under `BaseLevelObjects/HUDCanvas`.
+
+### Gold counter (GoldCounter.prefab)
+
+`Assets/Scripts/UI/GoldCounterText.cs` — every frame shows `"Gold: " + MoneyWallet.Current.Total` (e.g. `Gold: 12`); the text is hidden in a scene without a `MoneyWallet` (Level01). UI only: the money is kept by the wallet.
+
+`Assets/Prefabs/UI/GoldCounter.prefab`: one object — RectTransform anchored and pivoted top-right at (-24, -76), 400 x 50 (just under "slow-mo available", which spans 16 - 76 px from the top); legacy `Text` (LegacyRuntime font, size 36, white, upper right, overflow on, not a raycast target, shows `Gold: 0`) and `GoldCounterText`. In BaseLevelObjects: instance under `HUDCanvas`.
 
 ### Controls guide (ControlsGuide.prefab)
 
@@ -712,3 +772,10 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 `PlayerSpeedTextTests.cs` (a body far from the origin and an overlay canvas built in code):
 
 - the text shows the assigned body's speed with one decimal: velocity (3, 4) -> `Speed: 5.0`, (0, -2.34) -> `Speed: 2.3`, zero -> `Speed: 0.0`.
+
+`MoneyTests.cs` (MoneyDrop.prefab, PayoffHole.prefab, Bullseye.prefab, GoldCounter.prefab and BodySlingEnemy.prefab with wandering off; a fixed time per frame through `Time.captureDeltaTime`; objects built far from the origin):
+
+- a payout of 20 in 5 pieces is split 16 + 1 + 1 + 1 + 1, the pieces start 0.286 - 0.714 from the point at 72° steps, moving outward at 0.893 - 2.857 u/s, and settle (exp(-7 t)); 2 in 5 pieces gives 2 pieces; pieces spawned against a wall end outside it;
+- a piece is not collected with the player 2.4 away, and is collected at 2.3 into the wallet; the gold counter shows "Gold: 12" and is hidden without a wallet;
+- the hole removes a walking, a flying and a corpse enemy (no score) and tallies them; it pays 20 in 5 drops exactly when the 5th falls in, then lets enemies pass and never pays again; the spawner refills the removed enemies; the player is unaffected;
+- a flying enemy bounces off the bullseye and pays 5 in 3 drops; it is off (another flying hit pays nothing) until the 3 s cooldown ends; a walking enemy pushed against it doesn't pay; the player's flight ends on it without paying.
