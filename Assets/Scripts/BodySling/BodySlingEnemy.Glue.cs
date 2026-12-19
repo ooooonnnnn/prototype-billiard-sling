@@ -14,20 +14,21 @@ namespace BilliardSling
     ///   merged group keeps the larger capacity. A group with no points left stays together but no
     ///   longer sticks. Walls never stick.
     /// - A sticky enemy alone (group of 1) behaves like any other enemy. Two or more are a rigid group:
-    ///   inert (no wandering, state <see cref="EnemyState.Stuck"/>), moved only when hit, as one body
-    ///   with the launched-flight rules of a single enemy (linear decay, wall bounces of the touching
-    ///   member, chain impacts, Bounced events), then it stays where it stopped.
-    /// - A stick during a flight replaces the impact: no damage, no launch; the merged group goes on
-    ///   with the members' average velocity (equal masses) and one Bounced event is raised.
-    /// - The player's body hitting a member bursts the group: it dissolves (no stickiness left) and
-    ///   every member is launched straight away from the group's centre at the group's burst speed;
-    ///   the member that was hit also takes the body hit's damage. A sticky enemy alone just loses its
-    ///   stickiness and is launched as usual.
+    ///   one compound Rigidbody2D (object "GlueGroup", mass = member count) carries a copy of each
+    ///   member's collider (<see cref="BodySlingGroupCollider"/>) at the member's offset; the members'
+    ///   own bodies are switched off and their transforms follow. So the engine resolves every contact
+    ///   against the whole group's mass. Inert: no walking, only the linear slow-down; it flies while
+    ///   it is faster than the stop speed (after being struck), then rests where it stopped.
+    /// - A stick replaces the impact (no damage); the merged group goes on with the momentum of both
+    ///   parts (total momentum / total mass), and one Bounced event is raised if either part was flying.
+    /// - The player's body hitting a member bursts the group: the compound body is removed and every member
+    ///   is launched straight away from the group's centre at the group's burst speed; the member that
+    ///   was hit also takes the body hit's damage. A sticky enemy alone just loses its stickiness and
+    ///   is launched as usual.
     /// - A member killed in flight stays in the group until it stops, then is removed as usual.
     /// - Tint: a glued enemy's sprite takes the puddle's colour while its group has stick points left,
     ///   a fainter version (halfway to its own colour) with none left, and its own colour again once it
     ///   is out of any group. The dead colour wins over both.
-    /// - Mass: see the mass section below.
     /// </summary>
     public partial class BodySlingEnemy
     {
@@ -41,6 +42,7 @@ namespace BilliardSling
         private const float FullGroupTint = 0.5f;
 
         private GlueGroup group;
+        private BodySlingGroupCollider groupCollider; // set while in a rigid group
         private Color untintedColor;
         private bool untintedColorKnown;
 
@@ -52,32 +54,8 @@ namespace BilliardSling
 
         private bool InRigidGroup => group != null && group.IsRigid;
 
-        // ---------- mass ----------
-        // Every enemy has mass 1; a rigid group's mass is its member count. The reference's impact
-        // rules are written for equal masses. For unequal ones the impulse exchanged is scaled like a
-        // physical collision's, by the reduced mass relative to the equal case: 2·m1·m2 / (m1 + m2).
-        // So the struck one's speed change is x 2·ms / (ms + mo) and the striker's x 2·mo / (ms + mo);
-        // both are 1 for equal masses, which leaves the reference's numbers untouched. Sticking keeps
-        // momentum (count-weighted average velocity). Walls are immovable: no mass involved.
-
-        /// <summary>1 for an enemy, the member count for a rigid group.</summary>
-        public float Mass => InRigidGroup ? group.Count : 1f;
-
-        /// <summary>Scales the launch passed on to <paramref name="target"/> (1 for equal masses).</summary>
-        private static float TargetMassFactor(BodySlingEnemy striker, BodySlingEnemy target) =>
-            2f * striker.Mass / (striker.Mass + target.Mass);
-
-        /// <summary>
-        /// The striker's velocity change along the normal (to <paramref name="reboundSpeed"/>) and its
-        /// sideways loss, scaled by 2·mo / (ms + mo): a heavier striker is turned less, a lighter one more.
-        /// </summary>
-        private void MassAdjustRebound(BodySlingEnemy other, Vector2 normal, ref float reboundSpeed, ref float sidewaysKeep)
-        {
-            float share = 2f * other.Mass / (Mass + other.Mass);
-            float normalSpeed = Vector2.Dot(velocity, normal);
-            reboundSpeed = normalSpeed + (reboundSpeed - normalSpeed) * share;
-            sidewaysKeep = 1f - (1f - sidewaysKeep) * share;
-        }
+        /// <summary>Mass of the body, or of the whole rigid group it belongs to.</summary>
+        public float Mass => InRigidGroup ? group.Mass : body.mass;
 
         private static void ResetGlueStatics()
         {
@@ -125,19 +103,14 @@ namespace BilliardSling
                 : Color.Lerp(untintedColor, group.GlueColor, FullGroupTint);
         }
 
+        /// <summary>Once per physics step, before the engine moves the bodies.</summary>
         private static void StepGlue(float dt)
         {
             groupsToStep.Clear();
             groupsToStep.AddRange(groups);
             foreach (GlueGroup g in groupsToStep)
-            {
-                if (!g.IsRigid || !groups.Contains(g))
-                    continue;
-                if (g.IsFlying)
-                    g.StepFlight(dt);
-                else
-                    g.PushOutOfWalls();
-            }
+                if (g.IsRigid && groups.Contains(g))
+                    g.Step(dt);
             GluePuddle.CheckAll(active);
         }
 
@@ -147,9 +120,8 @@ namespace BilliardSling
             if (group == null)
                 return;
             GlueGroup g = group;
+            g.Leave(this); // needs the group to find this enemy's position
             group = null;
-            g.members.Remove(this);
-            g.AfterMembersLeft();
             RefreshTint();
             g.RefreshTints();
         }
@@ -168,30 +140,25 @@ namespace BilliardSling
             return true;
         }
 
-        /// <summary>
-        /// <paramref name="mover"/> (the flying or walking one) touches <paramref name="other"/>.
-        /// Sticks them together if either is sticky; true if the contact is handled by the glue.
-        /// </summary>
-        private static bool TryStick(BodySlingEnemy mover, BodySlingEnemy other)
+        /// <summary>Sticks the two together if either is sticky; true if the contact is handled by the glue.</summary>
+        private static bool TryStick(BodySlingEnemy a, BodySlingEnemy b)
         {
-            if (mover.group != null && mover.group == other.group)
+            if (a.group != null && a.group == b.group)
                 return true;
-            if (!mover.IsSticky && !other.IsSticky)
+            if (!a.IsSticky && !b.IsSticky)
                 return false;
-            if (mover.State == EnemyState.Dead || other.State == EnemyState.Dead)
+            if (a.State == EnemyState.Dead || b.State == EnemyState.Dead)
                 return false;
-            GlueGroup.Stick(mover, other);
+            GlueGroup.Stick(a, b);
             return true;
         }
 
-        /// <summary>A group of glued enemies; two or more members move as one rigid body.</summary>
+        /// <summary>A group of glued enemies; two or more members are one compound rigid body.</summary>
         public class GlueGroup
         {
             internal readonly List<BodySlingEnemy> members = new List<BodySlingEnemy>();
-            private Vector2 velocity;
             private float time;
             private int chainDepth;
-            private int enemiesHit;
             private float wallDamageReadyTime;
 
             public IReadOnlyList<BodySlingEnemy> Members => members;
@@ -214,8 +181,24 @@ namespace BilliardSling
 
             public bool IsFlying { get; private set; }
 
-            /// <summary>Internal velocity of a flying rigid group (like <see cref="BodySlingEnemy.Velocity"/>).</summary>
-            public Vector2 Velocity => velocity;
+            /// <summary>The compound body of a rigid group (null for a group of 1).</summary>
+            public Rigidbody2D Body { get; private set; }
+
+            /// <summary>Sum of the members' masses (each enemy's own body mass).</summary>
+            public float Mass
+            {
+                get
+                {
+                    float sum = 0f;
+                    foreach (BodySlingEnemy member in members)
+                        sum += member.body.mass;
+                    return sum;
+                }
+            }
+
+            /// <summary>Velocity of the group (visible units/s).</summary>
+            public Vector2 Velocity => Body != null ? Body.linearVelocity
+                : members.Count > 0 ? members[0].Velocity : Vector2.zero;
 
             public Vector2 Center
             {
@@ -223,7 +206,7 @@ namespace BilliardSling
                 {
                     Vector2 sum = Vector2.zero;
                     foreach (BodySlingEnemy member in members)
-                        sum += member.position;
+                        sum += member.Position;
                     return members.Count > 0 ? sum / members.Count : sum;
                 }
             }
@@ -232,49 +215,68 @@ namespace BilliardSling
 
             // ---------- sticking ----------
 
-            internal static void Stick(BodySlingEnemy mover, BodySlingEnemy other)
+            internal static void Stick(BodySlingEnemy a, BodySlingEnemy b)
             {
-                Part a = new Part(mover);
-                Part b = new Part(other);
+                Part pa = new Part(a);
+                Part pb = new Part(b);
 
-                // Back off to touching (the mover's side moves).
-                Vector2 offset = mover.position - other.position;
-                float distance = offset.magnitude;
-                float contactDistance = mover.Radius + other.Radius;
-                if (distance > 0.0001f && distance < contactDistance)
-                    a.Translate(offset / distance * (contactDistance - distance));
-
-                GlueGroup merged = mover.InRigidGroup ? mover.group : other.InRigidGroup ? other.group : new GlueGroup();
-                merged.Capacity = Mathf.Max(a.Capacity, b.Capacity);
-                merged.BurstSpeed = Mathf.Max(a.BurstSpeed, b.BurstSpeed);
-                merged.GlueColor = a.Capacity >= b.Capacity ? a.GlueColor : b.GlueColor;
-                int total = a.Members.Count + b.Members.Count;
-                Vector2 averageVelocity = (a.Velocity * a.Members.Count + b.Velocity * b.Members.Count) / total;
-                bool anyFlying = a.Flying || b.Flying;
-                merged.chainDepth = Mathf.Max(a.Flying ? a.ChainDepth : 0, b.Flying ? b.ChainDepth : 0);
-                merged.time = Mathf.Max(a.Flying ? a.Time : 0f, b.Flying ? b.Time : 0f);
-                merged.enemiesHit = 0;
-                merged.wallDamageReadyTime = 0f;
-
-                foreach (Part part in new[] { a, b })
+                // The contact was already resolved by the engine (a bounce), which conserves momentum:
+                // the stuck pair continues with the total momentum over the total mass.
+                Vector2 momentum = Vector2.zero;
+                float mass = 0f;
+                foreach (BodySlingEnemy member in pa.Members)
                 {
-                    if (part.Group != null && part.Group != merged)
-                        groups.Remove(part.Group);
+                    momentum += member.body.mass * member.Velocity;
+                    mass += member.body.mass;
+                }
+                foreach (BodySlingEnemy member in pb.Members)
+                {
+                    momentum += member.body.mass * member.Velocity;
+                    mass += member.body.mass;
+                }
+                Vector2 velocity = momentum / mass;
+
+                GlueGroup merged = a.InRigidGroup ? a.group : b.InRigidGroup ? b.group : new GlueGroup();
+                merged.Capacity = Mathf.Max(pa.Capacity, pb.Capacity);
+                merged.BurstSpeed = Mathf.Max(pa.BurstSpeed, pb.BurstSpeed);
+                merged.GlueColor = pa.Capacity >= pb.Capacity ? pa.GlueColor : pb.GlueColor;
+                bool anyFlying = pa.Flying || pb.Flying;
+                merged.chainDepth = Mathf.Max(pa.Flying ? pa.ChainDepth : 0, pb.Flying ? pb.ChainDepth : 0);
+                merged.time = Mathf.Max(pa.Flying ? pa.Time : 0f, pb.Flying ? pb.Time : 0f);
+                merged.wallDamageReadyTime = 0f;
+                if (merged.Body == null)
+                    merged.CreateBody(a);
+
+                foreach (Part part in new[] { pa, pb })
+                {
+                    GlueGroup old = part.Group != merged ? part.Group : null;
                     foreach (BodySlingEnemy member in part.Members)
                     {
+                        if (member.groupCollider != null && member.group != merged)
+                            member.groupCollider.transform.SetParent(merged.Body.transform, true); // keeps its offset
+                        else if (member.groupCollider == null)
+                            merged.Attach(member);
                         member.group = merged;
                         if (!merged.members.Contains(member))
                             merged.members.Add(member);
                     }
+                    if (old != null)
+                    {
+                        old.members.Clear();
+                        old.DestroyBody();
+                        groups.Remove(old);
+                    }
                 }
                 if (!groups.Contains(merged))
                     groups.Add(merged);
+                merged.Body.mass = merged.Mass;
+                merged.Body.linearVelocity = velocity;
 
                 if (anyFlying)
                     BodySlingEvents.RaiseBounced();
-                if (anyFlying && averageVelocity.magnitude >= merged.Settings.stopSpeed
+                if (anyFlying && velocity.magnitude >= merged.members[0].VisibleStopSpeed
                               && merged.time < merged.Settings.maxLaunchDuration)
-                    merged.SetFlying(averageVelocity);
+                    merged.SetFlying();
                 else
                     merged.Rest();
                 merged.RefreshTints();
@@ -292,7 +294,6 @@ namespace BilliardSling
                 public readonly GlueGroup Group;
                 public readonly List<BodySlingEnemy> Members;
                 public readonly bool Flying;
-                public readonly Vector2 Velocity;
                 public readonly int ChainDepth;
                 public readonly float Time;
                 public readonly int Capacity;
@@ -309,7 +310,6 @@ namespace BilliardSling
                     {
                         Members = new List<BodySlingEnemy>(Group.members);
                         Flying = Group.IsFlying;
-                        Velocity = Flying ? Group.velocity : Vector2.zero;
                         ChainDepth = Group.chainDepth;
                         Time = Group.time;
                     }
@@ -317,230 +317,212 @@ namespace BilliardSling
                     {
                         Members = new List<BodySlingEnemy> { enemy };
                         Flying = enemy.State == EnemyState.Launched;
-                        Velocity = Flying ? enemy.velocity : Vector2.zero;
                         ChainDepth = enemy.ChainDepth;
                         Time = enemy.stateTime;
                     }
                 }
-
-                public void Translate(Vector2 delta)
-                {
-                    foreach (BodySlingEnemy member in Members)
-                        member.position += delta;
-                }
             }
 
-            // ---------- flight ----------
+            // ---------- compound body ----------
 
-            private void SetFlying(Vector2 launchVelocity)
+            /// <summary>A new dynamic body like the enemies' own (same settings), at <paramref name="at"/>'s position.</summary>
+            private void CreateBody(BodySlingEnemy at)
+            {
+                var bodyObject = new GameObject("GlueGroup") { layer = at.gameObject.layer };
+                bodyObject.transform.position = at.Position;
+                Rigidbody2D template = at.body;
+                Rigidbody2D rb = bodyObject.AddComponent<Rigidbody2D>();
+                rb.bodyType = RigidbodyType2D.Dynamic;
+                rb.useAutoMass = false;
+                rb.gravityScale = template.gravityScale;
+                rb.linearDamping = template.linearDamping;
+                rb.angularDamping = template.angularDamping;
+                rb.constraints = template.constraints;
+                rb.collisionDetectionMode = template.collisionDetectionMode;
+                rb.interpolation = template.interpolation;
+                rb.sleepMode = template.sleepMode;
+                Body = rb;
+            }
+
+            private void DestroyBody()
+            {
+                if (Body == null)
+                    return;
+                Body.gameObject.SetActive(false);
+                Destroy(Body.gameObject);
+                Body = null;
+            }
+
+            /// <summary>Puts a copy of the enemy's collider on the compound body and switches its own body off.</summary>
+            private void Attach(BodySlingEnemy member)
+            {
+                var colliderObject = new GameObject("Member") { layer = member.gameObject.layer };
+                colliderObject.transform.SetParent(Body.transform, false);
+                colliderObject.transform.position = member.Position;
+                CircleCollider2D own = member.circle;
+                CircleCollider2D copy = colliderObject.AddComponent<CircleCollider2D>();
+                copy.radius = own.radius;
+                copy.offset = own.offset;
+                copy.sharedMaterial = own.sharedMaterial;
+                copy.includeLayers = own.includeLayers;
+                copy.excludeLayers = own.excludeLayers;
+                var groupCollider = colliderObject.AddComponent<BodySlingGroupCollider>();
+                groupCollider.Member = member;
+                groupCollider.Collider = copy;
+                member.groupCollider = groupCollider;
+                member.body.simulated = false;
+            }
+
+            /// <summary>Gives the enemy its own body back, where it is now, with <paramref name="velocity"/>.</summary>
+            private static void Detach(BodySlingEnemy member, Vector2 velocity)
+            {
+                if (member.groupCollider == null)
+                    return;
+                Vector2 position = member.Position;
+                GameObject colliderObject = member.groupCollider.gameObject;
+                member.groupCollider.Member = null;
+                member.groupCollider = null;
+                colliderObject.SetActive(false);
+                Destroy(colliderObject);
+
+                member.transform.position = position;
+                member.body.position = position;
+                member.body.simulated = true;
+                member.body.linearVelocity = velocity;
+                member.lastVelocity = velocity;
+            }
+
+            // ---------- motion ----------
+
+            /// <summary>Linear slow-down of the whole group; starts / ends its flight by its speed.</summary>
+            internal void Step(float dt)
+            {
+                BodySlingEnemy first = members[0];
+                Vector2 velocity = Body.linearVelocity;
+                Vector2 slowed = Vector2.MoveTowards(velocity, Vector2.zero, first.VisibleDeceleration * dt);
+                if (IsFlying)
+                {
+                    time += dt;
+                    if (slowed.magnitude < first.VisibleStopSpeed || time >= Settings.maxLaunchDuration)
+                    {
+                        Rest();
+                        return;
+                    }
+                }
+                else if (velocity.magnitude >= first.VisibleStopSpeed)
+                {
+                    time = 0f;
+                    SetFlying();
+                }
+                Body.linearVelocity = slowed;
+            }
+
+            /// <summary>An impact on a member (the engine already changed the velocity): flies if fast enough.</summary>
+            internal void Struck(int depth)
+            {
+                chainDepth = IsFlying ? Mathf.Max(chainDepth, depth) : depth;
+                time = 0f;
+                if (!IsFlying && Velocity.magnitude >= members[0].VisibleStopSpeed)
+                    SetFlying();
+                foreach (BodySlingEnemy member in members)
+                    member.ChainDepth = chainDepth;
+            }
+
+            private void SetFlying()
             {
                 IsFlying = true;
-                velocity = launchVelocity;
                 foreach (BodySlingEnemy member in members)
                 {
                     member.SetState(EnemyState.Launched);
-                    member.velocity = velocity;
+                    member.SetFlyingContacts(true);
                     member.ChainDepth = chainDepth;
                 }
             }
 
-            /// <summary>A launch passed on by an impact on a member (same rules as for a single enemy).</summary>
-            internal void TakeLaunch(Vector2 launchVelocity, int depth)
+            /// <summary>Wall contact of a member (same rules as a single enemy); the bounce applies to the whole group.</summary>
+            internal void MemberTouchedWall(BodySlingEnemy member, Collision2D collision)
             {
                 if (!IsFlying)
-                {
-                    chainDepth = depth;
-                    time = 0f;
-                    enemiesHit = 0;
-                    wallDamageReadyTime = 0f;
-                    SetFlying(launchVelocity);
                     return;
-                }
+                WallTouched?.Invoke(member, collision.collider);
+                if (!IsFlying || member.group != this || !member.TryGetWallNormal(collision, out Vector2 normal))
+                    return;
 
-                float max = Settings.maxChainSpeed;
-                Vector2 redirected = velocity * RelaunchKeptVelocity + launchVelocity;
-                chainDepth = Mathf.Max(chainDepth, depth);
-                time = 0f;
-                SetFlying(new Vector2(Mathf.Clamp(redirected.x, -max, max), Mathf.Clamp(redirected.y, -max, max)));
-            }
-
-            internal void StepFlight(float dt)
-            {
-                BodySlingEnemySettings settings = Settings;
-                time += dt;
-                velocity = Vector2.MoveTowards(velocity, Vector2.zero, settings.deceleration * dt);
-
-                float smallestRadius = float.MaxValue;
-                foreach (BodySlingEnemy member in members)
-                    smallestRadius = Mathf.Min(smallestRadius, member.Radius);
-                float move = velocity.magnitude * settings.visibleSpeedFactor * dt;
-                int steps = Mathf.Max(1, Mathf.CeilToInt(move / (smallestRadius * MaxMovePerRadius)));
-                for (int i = 0; i < steps; i++)
-                {
-                    Translate(velocity * (settings.visibleSpeedFactor * dt / steps));
-                    BounceOffWalls();
-                    SyncMembers();
-                    if (HitOverlappingEnemies())
-                        return; // stuck to something: the merged group goes on from the next step
-                }
-
-                if (velocity.magnitude < settings.stopSpeed || time >= settings.maxLaunchDuration)
-                    Rest();
-            }
-
-            private void Translate(Vector2 delta)
-            {
-                foreach (BodySlingEnemy member in members)
-                    member.position += delta;
-            }
-
-            private void SyncMembers()
-            {
-                foreach (BodySlingEnemy member in members)
-                {
-                    member.velocity = velocity;
-                    member.ChainDepth = chainDepth;
-                }
-            }
-
-            /// <summary>Wall contacts of every member reflect the whole group (same rules as a single enemy).</summary>
-            private void BounceOffWalls()
-            {
-                BodySlingEnemySettings settings = Settings;
-                foreach (BodySlingEnemy member in members)
-                {
-                    int count = Physics2D.OverlapCircle(member.position, member.Radius, wallFilter, wallHits);
-                    for (int i = 0; i < count; i++)
-                    {
-                        if (!member.TryGetWallContact(wallHits[i], out Vector2 normal, out float penetration))
-                            continue;
-                        Translate(normal * penetration);
-                        WallTouched?.Invoke(member, wallHits[i]);
-
-                        float speedIntoWall = -Vector2.Dot(velocity, normal);
-                        if (speedIntoWall <= 0f)
-                            continue;
-
-                        ImpactTier tier = settings.TierOf(speedIntoWall);
-                        if (tier != ImpactTier.None)
-                        {
-                            BodySlingEvents.RaiseBounced();
-                            if (clock >= wallDamageReadyTime)
-                            {
-                                member.TakeDamage(settings.wallDamage.For(tier), false);
-                                wallDamageReadyTime = clock + settings.wallDamageCooldown;
-                            }
-                        }
-                        velocity += normal * ((1f + settings.wallBounce) * speedIntoWall);
-                    }
-                }
-            }
-
-            /// <summary>Impacts (or sticks) of the members with other enemies; true if the group stuck to something.</summary>
-            private bool HitOverlappingEnemies()
-            {
-                for (int m = 0; m < members.Count; m++)
-                {
-                    BodySlingEnemy member = members[m];
-                    foreach (BodySlingEnemy other in active)
-                    {
-                        if (other == member || other.group == this || other.State == EnemyState.Dead)
-                            continue;
-                        Vector2 offset = member.position - other.position;
-                        float distance = offset.magnitude;
-                        float contactDistance = member.Radius + other.Radius;
-                        if (distance >= contactDistance || distance < 0.0001f)
-                            continue;
-                        if (TryStick(member, other))
-                            return true;
-                        if (!member.IsPairReady(other))
-                            continue;
-
-                        // The touching member strikes with the group's velocity; the group follows its result.
-                        member.enemiesHit = enemiesHit;
-                        Vector2 before = member.position;
-                        member.Impact(other, offset / distance, contactDistance);
-                        Vector2 shift = member.position - before;
-                        member.position = before;
-                        Translate(shift);
-                        velocity = member.velocity;
-                        enemiesHit = member.enemiesHit;
-                        SyncMembers();
-                    }
-                }
-                return false;
-            }
-
-            /// <summary>
-            /// A group at rest is blocked like walking enemies (Obstacle and SlowWall): each member's
-            /// overlap pushes the whole group out, e.g. when a flight through a slow wall stops inside it.
-            /// </summary>
-            internal void PushOutOfWalls()
-            {
-                foreach (BodySlingEnemy member in members)
-                {
-                    int count = Physics2D.OverlapCircle(member.position, member.Radius, walkingWallFilter, wallHits);
-                    for (int i = 0; i < count; i++)
-                        if (member.TryGetWallContact(wallHits[i], out Vector2 normal, out float penetration))
-                            Translate(normal * penetration);
-                }
+                float speedIntoWall = -Vector2.Dot(member.lastVelocity, normal);
+                if (speedIntoWall <= 0f)
+                    return;
+                if (member.TierOfWallHit(speedIntoWall, ref wallDamageReadyTime, out float damage))
+                    member.TakeDamage(damage, false);
+                if (member.group == this && Body != null)
+                    Body.linearVelocity += member.WallBounceChange(normal, speedIntoWall);
             }
 
             /// <summary>Stops: members become inert; corpses are removed as usual.</summary>
             internal void Rest()
             {
                 IsFlying = false;
-                velocity = Vector2.zero;
-                for (int i = members.Count - 1; i >= 0; i--)
-                {
-                    BodySlingEnemy member = members[i];
-                    member.velocity = Vector2.zero;
+                if (Body != null)
+                    Body.linearVelocity = Vector2.zero;
+                foreach (BodySlingEnemy member in new List<BodySlingEnemy>(members))
                     if (member.health.IsDead)
+                        member.Remove(); // leaves the group
+
+                if (IsRigid)
+                    foreach (BodySlingEnemy member in members)
                     {
-                        member.SetState(EnemyState.Dead);
-                        member.group = null;
-                        members.RemoveAt(i);
-                    }
-                    else
                         member.SetState(EnemyState.Stuck);
-                }
-                AfterMembersLeft();
+                        member.SetFlyingContacts(false);
+                    }
+                else if (members.Count == 1)
+                    members[0].EndLaunch(); // the last one alone: stands, then walks again
                 RefreshTints();
             }
 
+            /// <summary>A member left (removed or destroyed): it gets its own body back.</summary>
+            internal void Leave(BodySlingEnemy member)
+            {
+                members.Remove(member);
+                Detach(member, Velocity);
+                AfterMembersLeft();
+            }
+
             /// <summary>Fewer than two members left: the last one goes on alone (still in a group of 1, keeping the capacity).</summary>
-            internal void AfterMembersLeft()
+            private void AfterMembersLeft()
             {
                 if (members.Count == 0)
                 {
+                    DestroyBody();
                     groups.Remove(this);
                     return;
                 }
                 if (members.Count > 1)
+                {
+                    Body.mass = Mass;
                     return;
+                }
 
                 BodySlingEnemy last = members[0];
+                Detach(last, Velocity);
+                DestroyBody();
                 if (IsFlying)
                 {
                     last.SetState(EnemyState.Launched);
                     last.stateTime = time;
-                    last.velocity = velocity;
                     last.ChainDepth = chainDepth;
-                    last.enemiesHit = enemiesHit;
                     last.wallDamageReadyTime = wallDamageReadyTime;
                 }
                 else if (last.State == EnemyState.Stuck)
                 {
                     last.SetState(EnemyState.Stagger);
+                    last.SetFlyingContacts(false);
                     last.staggerDuration = last.settings.postLaunchStagger;
                 }
                 IsFlying = false;
-                velocity = Vector2.zero;
             }
 
             // ---------- burst ----------
 
-            /// <summary>Dissolves the group and launches every member away from its centre.</summary>
+            /// <summary>Removes the compound body and launches every member away from the group's centre.</summary>
             internal void Burst(BodySlingEnemy hitMember, Vector2 hitDirection)
             {
                 Vector2 center = Center;
@@ -550,15 +532,17 @@ namespace BilliardSling
                 IsFlying = false;
                 foreach (BodySlingEnemy member in burst)
                 {
+                    Vector2 outward = member.Position - center;
+                    Detach(member, Vector2.zero);
                     member.group = null;
                     member.RefreshTint();
                     if (member.State == EnemyState.Dead)
                         continue;
-                    Vector2 outward = member.position - center;
                     Vector2 direction = outward.sqrMagnitude > 0.0001f ? outward.normalized
                         : member == hitMember ? hitDirection.normalized : Random.insideUnitCircle.normalized;
-                    member.Launch(direction * BurstSpeed, 0);
+                    member.Launch(direction * (BurstSpeed * member.settings.visibleSpeedFactor), 0);
                 }
+                DestroyBody();
             }
         }
     }

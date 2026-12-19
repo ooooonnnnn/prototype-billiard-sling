@@ -9,27 +9,30 @@ using EnemyState = BilliardSling.BodySlingEnemy.EnemyState;
 namespace BilliardSling.Tests
 {
     /// <summary>
-    /// BodySlingEnemy.prefab: launch, walls, chains, corpses and score, against numbers computed from
-    /// the spec (objects built far from the origin; the enemies don't wander, so the numbers are exact).
+    /// BodySlingEnemy.prefab on the 2D physics engine: launch and linear slow-down, walls, impacts
+    /// (momentum, tiers, damage, score), chains and corpses (objects built far from the origin; the
+    /// enemies don't wander unless a test says so). Speeds are visible (engine) speeds unless noted;
+    /// HitByBody takes the reference's internal speed (visible = 0.75 x internal).
     /// </summary>
     public class BodySlingEnemyTests
     {
         private const string PrefabPath = "Assets/Prefabs/BodySling/BodySlingEnemy.prefab";
-        private const float Deceleration = 10.902f;
         private const float SpeedFactor = 0.75f;
-        private const float StopSpeed = 2.5f;
+        private const float Deceleration = 10.902f * SpeedFactor; // visible units/s²
+        private const float StopSpeed = 2.5f * SpeedFactor;
+        private const float MaxHealth = 240f;
+        private const float FrameTime = 0.02f; // one physics step per frame
 
         private static readonly Vector2 Origin = new Vector2(1000f, 1000f);
         private readonly List<Object> created = new List<Object>();
         private readonly List<(int amount, Vector2 position)> gained = new List<(int, Vector2)>();
         private BodySlingEnemySettings stillSettings;
         private int bounces;
-        private const float FrameTime = 0.02f;
 
         [SetUp]
         public void SetUp()
         {
-            Time.captureDeltaTime = FrameTime; // every frame advances the game by exactly this
+            Time.captureDeltaTime = FrameTime;
             gained.Clear();
             bounces = 0;
             stillSettings = null;
@@ -54,12 +57,14 @@ namespace BilliardSling.Tests
 
         // ---------- helpers ----------
 
-        private BodySlingEnemy Spawn(Vector2 position)
+        private BodySlingEnemy Spawn(Vector2 position, bool wander = false)
         {
 #if UNITY_EDITOR
             var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<BodySlingEnemy>(PrefabPath);
             BodySlingEnemy enemy = Object.Instantiate(prefab, Origin + position, Quaternion.identity);
             created.Add(enemy.gameObject);
+            if (wander)
+                return enemy;
 
             FieldInfo field = typeof(BodySlingEnemy).GetField("settings", BindingFlags.NonPublic | BindingFlags.Instance);
             if (stillSettings == null)
@@ -86,58 +91,96 @@ namespace BilliardSling.Tests
 
         private static float HealthOf(BodySlingEnemy enemy) => enemy.GetComponent<Health>().CurrentHealth;
 
-        /// <summary>Internal speed left after visibly travelling a distance: v² = v0² - 2a·d/0.75.</summary>
-        private static float SpeedAfter(float launchSpeed, float distance) =>
-            Mathf.Sqrt(launchSpeed * launchSpeed - 2f * Deceleration * distance / SpeedFactor);
-
         private static IEnumerator Frames(int count)
         {
             for (int i = 0; i < count; i++)
                 yield return null;
         }
 
-        // ---------- tests ----------
+        // ---------- prefab ----------
+
+        [Test]
+        public void Prefab_IsADynamicBodyOnTheEngine()
+        {
+#if UNITY_EDITOR
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<BodySlingEnemy>(PrefabPath);
+            var body = prefab.GetComponent<Rigidbody2D>();
+            var circle = prefab.GetComponent<CircleCollider2D>();
+            Assert.AreEqual(RigidbodyType2D.Dynamic, body.bodyType);
+            Assert.AreEqual(1f, body.mass);
+            Assert.AreEqual(0f, body.gravityScale);
+            Assert.AreEqual(0f, body.linearDamping);
+            Assert.AreEqual(RigidbodyConstraints2D.FreezeRotation, body.constraints);
+            Assert.AreEqual(CollisionDetectionMode2D.Continuous, body.collisionDetectionMode);
+            Assert.AreEqual(RigidbodyInterpolation2D.Interpolate, body.interpolation);
+            Assert.AreEqual(0.5f, circle.radius);
+            Assert.AreEqual(0.45f, circle.sharedMaterial.bounciness, 1e-5f);
+            Assert.AreEqual(0f, circle.sharedMaterial.friction);
+            Assert.AreEqual(LayerMask.NameToLayer("Enemy"), prefab.gameObject.layer);
+            Assert.AreEqual(MaxHealth, prefab.GetComponent<Health>().MaxHealth);
+#else
+            Assert.Ignore("Needs the Editor to load prefabs.");
+#endif
+        }
+
+        // ---------- launch ----------
 
         [UnityTest]
-        public IEnumerator Launch_DistanceAndDurationMatchSpec_AtAnyFrameRate()
+        public IEnumerator Launch_SlowsDownLinearly_DistanceAndDurationMatchReference()
         {
-            foreach ((float speed, float step) in new[] { (15f, 0.02f), (30.5f, 0.02f), (30.5f, 1f / 144f), (30.5f, 1f / 20f) })
+            foreach (float internalSpeed in new[] { 19.286f, 43.572f })
             {
-                Time.captureDeltaTime = step;
-                yield return Frames(2);
                 BodySlingEnemy enemy = Spawn(Vector2.zero);
-                enemy.HitByBody(Vector2.right, speed, 0f);
+                enemy.HitByBody(Vector2.right, internalSpeed, 0f);
+                float launchSpeed = internalSpeed * SpeedFactor;
+                Assert.AreEqual(launchSpeed, enemy.Velocity.x, 1e-3f, "visible launch speed");
 
                 float elapsed = 0f;
-                float topSpeed = 0f;
-                Vector2 previous = enemy.Position;
+                var speeds = new List<float>();
                 while (enemy.State == EnemyState.Launched && elapsed < 5f)
                 {
                     yield return null;
-                    elapsed += step;
-                    topSpeed = Mathf.Max(topSpeed, (enemy.Position.x - previous.x) / step);
-                    previous = enemy.Position;
+                    elapsed += FrameTime;
+                    speeds.Add(enemy.Velocity.x);
                 }
 
-                float expectedTime = (speed - StopSpeed) / Deceleration;
-                float expectedDistance = SpeedFactor * (speed * speed - StopSpeed * StopSpeed) / (2f * Deceleration);
+                float expectedTime = (launchSpeed - StopSpeed) / Deceleration;
+                float expectedDistance = (launchSpeed * launchSpeed - StopSpeed * StopSpeed) / (2f * Deceleration);
                 float distance = enemy.Position.x - Origin.x;
-                Debug.Log($"launch {speed} u/s, step {step}: distance {distance:F3} (spec {expectedDistance:F3}), " +
-                          $"time {elapsed:F2} (spec {expectedTime:F3}), visible top speed {topSpeed:F2}");
-                Assert.AreEqual(expectedDistance, distance, 0.12f);
-                Assert.AreEqual(expectedTime, elapsed, step + 0.001f);
-                Assert.AreEqual(speed * SpeedFactor, topSpeed, 0.1f + SpeedFactor * Deceleration * step);
+                Debug.Log($"launch {launchSpeed:F2} u/s: distance {distance:F3} (reference {expectedDistance:F3}), " +
+                          $"time {elapsed:F2} (reference {expectedTime:F3})");
+                Assert.AreEqual(expectedDistance, distance, 0.03f * expectedDistance);
+                Assert.AreEqual(expectedTime, elapsed, 2f * FrameTime);
+                for (int i = 1; i < speeds.Count - 1; i++)
+                    Assert.AreEqual(Deceleration * FrameTime, speeds[i - 1] - speeds[i], 0.01f, "linear slow-down");
                 Assert.AreEqual(Origin.y, enemy.Position.y, 0.001f);
                 Assert.AreEqual(EnemyState.Stagger, enemy.State);
+                Assert.AreEqual(Vector2.zero, enemy.Velocity);
 
-                yield return Frames(Mathf.CeilToInt(0.45f / step) + 1);
+                yield return Frames(Mathf.CeilToInt(0.45f / FrameTime) + 1);
                 Assert.AreEqual(EnemyState.Wander, enemy.State);
                 Object.DestroyImmediate(enemy.gameObject);
             }
         }
 
         [UnityTest]
-        public IEnumerator Wall_ReflectsWithSpecFactor_DamagesAndNeverScores()
+        public IEnumerator Walking_AtTheReferenceSpeed()
+        {
+            BodySlingEnemy enemy = Spawn(Vector2.zero, wander: true);
+            float peak = 0f;
+            for (int i = 0; i < 50; i++)
+            {
+                yield return null;
+                peak = Mathf.Max(peak, enemy.Velocity.magnitude);
+            }
+            Assert.AreEqual(1.571f, peak, 0.01f);
+            Assert.AreEqual(EnemyState.Wander, enemy.State);
+        }
+
+        // ---------- walls ----------
+
+        [UnityTest]
+        public IEnumerator Wall_ReflectsWithRestitution065_DamagesAndNeverScores()
         {
             CreateWall(new Vector2(4f, 0f), new Vector2(1f, 30f));
             BodySlingEnemy enemy = Spawn(Vector2.zero);
@@ -153,9 +196,9 @@ namespace BilliardSling.Tests
             Debug.Log($"wall: {before} -> {enemy.Velocity}");
             Assert.Less(enemy.Velocity.x, 0f, "bounced");
             Assert.AreEqual(0.65f, -enemy.Velocity.x / before.x, 0.03f);
-            Assert.AreEqual(1f, enemy.Velocity.y / before.y, 0.03f);
+            Assert.AreEqual(1f, enemy.Velocity.y / before.y, 0.03f, "no friction");
             Assert.AreEqual(1, bounces);
-            Assert.AreEqual(24f - 4f, HealthOf(enemy), 0.001f, "'hit' tier wall damage");
+            Assert.AreEqual(MaxHealth - 4f, HealthOf(enemy), 0.001f, "'hit' tier wall damage");
             Assert.IsEmpty(gained);
         }
 
@@ -165,75 +208,96 @@ namespace BilliardSling.Tests
             CreateWall(new Vector2(8f, 0f), new Vector2(0.05f, 10f));
             for (int i = 0; i < 8; i++)
             {
-                // Different start offsets: the substeps meet the wall / enemy at different depths.
+                // Different start offsets: the steps meet the wall / enemy at different depths.
                 BodySlingEnemy enemy = Spawn(new Vector2(-i * 0.09f, 3f));
                 BodySlingEnemy blocker = Spawn(new Vector2(4f, -3f));
                 BodySlingEnemy other = Spawn(new Vector2(-i * 0.09f, -3f - 0.12f * i));
                 enemy.HitByBody(Vector2.right, 44f, 0f);
                 other.HitByBody(Vector2.right, 44f, 0f);
                 float furthest = float.MinValue;
+                float closest = float.MaxValue;
                 for (int step = 0; step < 30; step++)
                 {
                     yield return null;
                     furthest = Mathf.Max(furthest, enemy.Position.x - Origin.x);
+                    closest = Mathf.Min(closest, Vector2.Distance(other.Position, blocker.Position));
                 }
-                Assert.LessOrEqual(furthest, 8f - 0.025f - 0.5f + 0.01f);
+                Assert.LessOrEqual(furthest, 8f - 0.025f - 0.5f + 0.02f, "never through the wall");
                 Assert.Greater(furthest, 7f, "reached the wall");
-                Assert.IsTrue(blocker == null || HealthOf(blocker) < 24f, "blocker was hit");
+                Assert.Greater(closest, 1f - 0.03f, "never through the enemy");
+                Assert.Less(HealthOf(blocker), MaxHealth, "blocker was hit");
                 foreach (BodySlingEnemy e in new[] { enemy, blocker, other })
                     if (e != null)
                         Object.DestroyImmediate(e.gameObject);
             }
         }
 
+        // ---------- impacts ----------
+
         [UnityTest]
-        public IEnumerator HeadOn_TransfersSpeedAndDamageAsSpecified()
+        public IEnumerator HeadOn_ConservesMomentum_TierDamageAndScore()
         {
             BodySlingEnemy attacker = Spawn(Vector2.zero);
             BodySlingEnemy target = Spawn(new Vector2(4f, 0f));
             attacker.HitByBody(Vector2.right, 16f, 0f);
+            float before = 0f;
             for (int i = 0; i < 50 && target.State != EnemyState.Launched; i++)
+            {
+                before = attacker.Velocity.x;
                 yield return null;
+            }
 
-            float impactSpeed = SpeedAfter(16f, 3f);
-            Debug.Log($"head-on at {impactSpeed:F2} (hit tier): target {target.Velocity.x:F2} (spec {impactSpeed * 0.8625f:F2}), " +
-                      $"attacker {attacker.Velocity.x:F2} (spec {-impactSpeed * 0.4225f:F2})");
-            Assert.AreEqual(impactSpeed * 0.75f * 1.15f, target.Velocity.x, 0.35f);
-            Assert.AreEqual(-impactSpeed * (0.25f + 0.15f * 1.15f), attacker.Velocity.x, 0.35f);
+            // Visible speed at contact ~9.7: internal ~13, the 'hit' tier.
+            float after = attacker.Velocity.x + target.Velocity.x;
+            float restitution = (target.Velocity.x - attacker.Velocity.x) / before;
+            Debug.Log($"head-on at {before:F2}: attacker {attacker.Velocity.x:F2}, target {target.Velocity.x:F2}, " +
+                      $"restitution {restitution:F3}, momentum {after:F2} / {before:F2}");
+            Assert.AreEqual(before, after, 0.05f * before, "momentum");
+            Assert.AreEqual(0.45f, restitution, 0.05f);
+            Assert.AreEqual(EnemyState.Launched, target.State);
             Assert.AreEqual(1, target.ChainDepth);
-            Assert.AreEqual(24f - 17f, HealthOf(target), 0.001f);
-            Assert.AreEqual(24f - 17f * 0.22f, HealthOf(attacker), 0.001f);
+            Assert.AreEqual(MaxHealth - 17f, HealthOf(target), 0.001f);
+            Assert.AreEqual(MaxHealth - 17f * 0.22f, HealthOf(attacker), 0.001f);
             Assert.AreEqual(1, bounces);
             Assert.AreEqual(1, gained.Count, "only the struck enemy scores");
             Assert.AreEqual(5, gained[0].amount);
-            Assert.AreEqual(4f, gained[0].position.x - Origin.x, 0.3f);
         }
 
         [UnityTest]
-        public IEnumerator Chain_StopsLaunchingAfterDepthThree()
+        public IEnumerator SoftBump_StaggersTheStruckEnemy()
         {
-            var enemies = new BodySlingEnemy[5];
+            BodySlingEnemy attacker = Spawn(Vector2.zero);
+            BodySlingEnemy target = Spawn(new Vector2(1.2f, 0f));
+            attacker.HitByBody(Vector2.right, 4f, 0f); // visible ~2.4 at contact: bump tier, it gets < the stop speed
+            for (int i = 0; i < 20 && bounces == 0; i++)
+                yield return null;
+            Assert.AreEqual(1, bounces);
+            Assert.AreEqual(EnemyState.Stagger, target.State);
+            Assert.AreEqual(MaxHealth - 5f, HealthOf(target), 0.001f);
+            yield return null;
+            Assert.AreEqual(Vector2.zero, target.Velocity, "stands still");
+        }
+
+        [UnityTest]
+        public IEnumerator Chain_EachStruckEnemyFliesOn_OneLinkDeeper()
+        {
+            var enemies = new BodySlingEnemy[4];
             for (int i = 0; i < enemies.Length; i++)
-                enemies[i] = Spawn(new Vector2(i * 2.5f, 0f));
-            enemies[0].HitByBody(Vector2.right, 30f, 0f);
+                enemies[i] = Spawn(new Vector2(i * 2f, 0f));
+            enemies[0].HitByBody(Vector2.right, 43.572f, 0f);
 
             var depths = new int[enemies.Length];
-            bool lastLaunched = false;
-            for (int step = 0; step < 40; step++)
+            for (int step = 0; step < 60; step++)
             {
                 yield return null;
                 for (int i = 0; i < enemies.Length; i++)
                     if (enemies[i] != null && enemies[i].State == EnemyState.Launched)
                         depths[i] = Mathf.Max(depths[i], enemies[i].ChainDepth);
-                lastLaunched |= enemies[4] != null && enemies[4].State == EnemyState.Launched;
             }
-
-            CollectionAssert.AreEqual(new[] { 0, 1, 2, 3, 0 }, depths);
-            Assert.IsFalse(lastLaunched, "the fourth link launches nobody");
-            Assert.IsTrue(enemies[4] == null, "a crash kills it on the spot: removed at once, no corpse flight");
-            Assert.AreEqual(4, gained.Count);
+            CollectionAssert.AreEqual(new[] { 0, 1, 2, 3 }, depths);
+            Assert.GreaterOrEqual(gained.Count, 3, "every struck enemy scores (followers may hit again)");
             foreach ((int amount, Vector2 _) in gained)
-                Assert.AreEqual(15, amount);
+                Assert.AreEqual(5, amount);
         }
 
         [UnityTest]
@@ -241,7 +305,7 @@ namespace BilliardSling.Tests
         {
             BodySlingEnemy corpse = Spawn(Vector2.zero);
             BodySlingEnemy target = Spawn(new Vector2(4f, 0f));
-            corpse.HitByBody(Vector2.right, 16f, 24f);
+            corpse.HitByBody(Vector2.right, 16f, MaxHealth);
 
             Assert.AreEqual(EnemyState.Launched, corpse.State);
             Assert.AreEqual(new Color(0.08f, 0.1f, 0.35f, 1f),
@@ -251,8 +315,7 @@ namespace BilliardSling.Tests
             for (int i = 0; i < 50 && gained.Count < 2; i++)
                 yield return null;
             Assert.AreEqual(5, gained[1].amount, "the corpse still damages others");
-            Assert.AreEqual(7f, HealthOf(target), 0.001f);
-            Assert.IsTrue(corpse != null && corpse.State == EnemyState.Launched);
+            Assert.AreEqual(MaxHealth - 17f, HealthOf(target), 0.001f);
 
             for (int i = 0; i < 100 && corpse != null; i++)
                 yield return null;
@@ -261,7 +324,7 @@ namespace BilliardSling.Tests
         }
 
         [UnityTest]
-        public IEnumerator HealthBarOnlyWhenDamaged_AndBodyIsFoundByQueriesButPushesNothing()
+        public IEnumerator HealthBarOnlyWhenDamaged_FoundByQueries_IgnoresOtherLayers()
         {
             BodySlingEnemy enemy = Spawn(Vector2.zero);
             GameObject bar = enemy.transform.Find("HealthBar").gameObject;
@@ -272,15 +335,14 @@ namespace BilliardSling.Tests
             body.gravityScale = 0f;
             other.AddComponent<CircleCollider2D>().radius = 0.5f;
             yield return Frames(5);
-            yield return new WaitForFixedUpdate();
 
             Assert.IsFalse(bar.activeSelf);
-            Assert.AreEqual(Origin.x + 0.3f, body.position.x, 0.001f, "walks freely through enemies");
+            Assert.AreEqual(Origin.x + 0.3f, body.position.x, 0.001f, "no contact with other layers");
+            Assert.AreEqual(Origin.x, enemy.Position.x, 0.001f);
             Collider2D found = Physics2D.OverlapPoint(enemy.Position, LayerMask.GetMask("Enemy"));
             Assert.AreSame(enemy, found.GetComponent<IBodySlingTarget>());
 
-            enemy.HitByBody(Vector2.right, 10f, 12f);
-            yield return null;
+            enemy.HitByBody(Vector2.right, 10f, MaxHealth / 2f);
             yield return null;
             Assert.IsTrue(bar.activeSelf);
             Assert.AreEqual(0.5f, bar.GetComponent<HealthBar>().Fraction, 0.001f);
