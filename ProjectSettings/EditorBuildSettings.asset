@@ -14,5 +14,14 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/BodySling Museum.unity
     guid: 51e761e9f4f7fb74395964e26124ecd2
+  - enabled: 1
+    path: Assets/Scenes/BullseyeFunnel.unity
+    guid: 0c8e17d3f6e1e6e4a9c80a89f223b2b0
+  - enabled: 1
+    path: Assets/Scenes/GlueSquare.unity
+    guid: 63d02cd27ccdfe946b21ed5d58d2d534
+  - enabled: 1
+    path: Assets/Scenes/PayoffCorners.unity
+    guid: 3393be710748fa040afee05793a9d97f
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}

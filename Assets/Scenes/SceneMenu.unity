@@ -286,10 +286,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: BilliardSling::BilliardSling.SceneMenu
   scenes:
-  - sceneAsset: {fileID: 102900000, guid: efb85b239e4923649a22d6b6abf3fc15, type: 3}
-    scenePath: Assets/Scenes/BodySling.unity
-  - sceneAsset: {fileID: 102900000, guid: 51e761e9f4f7fb74395964e26124ecd2, type: 3}
-    scenePath: Assets/Scenes/BodySling Museum.unity
+  - sceneAsset: {fileID: 102900000, guid: 0c8e17d3f6e1e6e4a9c80a89f223b2b0, type: 3}
+    scenePath: Assets/Scenes/BullseyeFunnel.unity
+  - sceneAsset: {fileID: 102900000, guid: 63d02cd27ccdfe946b21ed5d58d2d534, type: 3}
+    scenePath: Assets/Scenes/GlueSquare.unity
+  - sceneAsset: {fileID: 102900000, guid: 3393be710748fa040afee05793a9d97f, type: 3}
+    scenePath: Assets/Scenes/PayoffCorners.unity
   grid: {fileID: 1632708095}
   buttonPrefab: {fileID: 9130470843068690917, guid: 17e809820b629aa49a7d5c228e715c1d, type: 3}
 --- !u!4 &362904803

@@ -37,11 +37,12 @@ HUD: the score at the top centre of the screen.
 ```
 Assets/
   Scenes/SceneMenu.unity      scene selection menu (first in the Build Settings scene list: the game starts here)
-  Scenes/Level01.unity        tether level (second in the list)
-  Scenes/BodySling.unity      body sling variation (third in the list)
-  Scenes/BullseyeFunnel.unity body sling: bullseye in the right wall behind a slow wall and a funnel
-  Scenes/GlueSquare.unity     body sling, square arena with two glue puddles
-  Scenes/PayoffCorners.unity  body sling: square arena with a payoff hole in each corner
+  Scenes/Level01.unity        tether level (not in the Build Settings list)
+  Scenes/BodySling.unity      body sling variation (second in the list)
+  Scenes/BodySling Museum.unity  (third in the list)
+  Scenes/BullseyeFunnel.unity body sling: bullseye in the right wall behind a slow wall and a funnel (fourth in the list)
+  Scenes/GlueSquare.unity     body sling, square arena with two glue puddles (fifth in the list)
+  Scenes/PayoffCorners.unity  body sling: square arena with a payoff hole in each corner (sixth in the list)
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Input/EscapeToMenu.cs     Esc loads the scene menu (on BaseLevelObjects/EscapeToMenu)
@@ -127,7 +128,7 @@ Assets/
 - **EventSystem** — `EventSystem` + `InputSystemUIInputModule` (default UI actions).
 - **SceneMenu** — the `SceneMenu` component.
 
-`SceneMenu` (`Assets/Scripts/SceneMenu/SceneMenu.cs`): fields `scenes` (list of `SceneReference`; set to Level01, BodySling), `grid` (the Grid), `buttonPrefab` (`SceneButton.prefab`). On `Awake` it sets `Time.timeScale` to 1 (a level may be left mid slow motion). On `Start` it instantiates one button per entry under the grid, in list order, labelled with the scene's name (file name); clicking it loads the scene (`SceneManager.LoadScene` by path). Empty entries are skipped; a scene that isn't in the build list is skipped with a console warning (the Inspector also warns on edit). To add a scene: drag it into `scenes` and add it to the Build Settings list.
+`SceneMenu` (`Assets/Scripts/SceneMenu/SceneMenu.cs`): fields `scenes` (list of `SceneReference`; set to BullseyeFunnel, GlueSquare, PayoffCorners), `grid` (the Grid), `buttonPrefab` (`SceneButton.prefab`). On `Awake` it sets `Time.timeScale` to 1 (a level may be left mid slow motion). On `Start` it instantiates one button per entry under the grid, in list order, labelled with the scene's name (file name); clicking it loads the scene (`SceneManager.LoadScene` by path). Empty entries are skipped; a scene that isn't in the build list is skipped with a console warning (the Inspector also warns on edit). To add a scene: drag it into `scenes` and add it to the Build Settings list. Build Settings order: SceneMenu, BodySling, BodySling Museum, BullseyeFunnel, GlueSquare, PayoffCorners (scenes not in the menu stay in the build).
 
 `SceneReference` (`Assets/Scripts/SceneMenu/SceneReference.cs`): serializable; shown in the Inspector as a plain scene-asset field. It stores the scene asset (Editor only) and its path (used at runtime); the path follows the asset when the scene is renamed or moved (refreshed on serialization).
 
@@ -466,7 +467,7 @@ A variation in which the player launches their own body, ported from the "BODY S
 
 ### Scene: BodySling
 
-`Assets/Scenes/BodySling.unity`, third in the Build Settings list (reached from the SceneMenu scene, or open it in the Editor).
+`Assets/Scenes/BodySling.unity`, second in the Build Settings list (not in the SceneMenu list; open it in the Editor).
 
 Controls: the player walks toward the cursor; hold LMB and drag back to aim, release to launch; Tab hides / shows the guide; Esc loads the scene menu.
 
@@ -751,8 +752,8 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 
 `SceneMenuTests.cs` (loads SceneMenu):
 
-- one button per scene (Level01, BodySling) labelled with its name, under the GridLayoutGroup; time scale reset to 1 on load;
-- clicking a button loads its scene (BodySling);
+- one button per scene (BullseyeFunnel, GlueSquare, PayoffCorners) labelled with its name, under the GridLayoutGroup; time scale reset to 1 on load;
+- each button loads its scene, and that scene's `EscapeToMenu.LoadMenu()` (what Esc calls) returns to SceneMenu;
 - empty, null and missing (not in the build list, with its warning) entries are skipped without errors.
 
 `PlayerMovementTests.cs`:
