@@ -40,6 +40,7 @@ Assets/
   Scenes/Level01.unity        tether level (second in the list)
   Scenes/BodySling.unity      body sling variation (third in the list)
   Scenes/BullseyeFunnel.unity body sling: bullseye in the right wall behind a slow wall and a funnel
+  Scenes/GlueSquare.unity     body sling, square arena with two glue puddles
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Input/EscapeToMenu.cs     Esc loads the scene menu (on BaseLevelObjects/EscapeToMenu)
@@ -500,6 +501,18 @@ Unlike Level01 it has no tether, slow motion, targets or grabbables, and the are
 - **FunnelWall_Top** / **FunnelWall_Bottom** — [Wall.prefab](#body-sling-walls-wallprefab-slowwallprefab) at (12.9555, 2.6945) rotation 45 and (12.9555, -2.6945) rotation -45, size 0.5 x 5. A funnel symmetric about y = 0, wide end toward the arena (inner corners at (11.01, ±4.29)), narrow end at the slow wall: the inner corners there are at (14.5465, ±0.75), so the aperture is 1.5 (1.5 enemy diameters), and the walls' outer corners reach x = 14.9, 0.05 left of the slow wall.
 
 An enemy launched along y ≈ 0 (centre within ±0.25 at the aperture) flies through the aperture and the slow wall and hits the bullseye. The spawner's spawn points (at least `edgeInset` 1.43 from the arena's edge, clear of walls) never fall behind the slow wall.
+
+### Scene: GlueSquare
+
+`Assets/Scenes/GlueSquare.unity`: a copy of the BodySling scene (same Base Level Objects instance and overrides, light, player at the origin, spawner, combo counter, MoneyWallet, separators) without its test set, with a square arena and two glue puddles.
+
+- **Level** — the four arena walls, 0.5 thick, whose inner edges enclose **19.29 x 19.29** centred at the origin (inner edges at x = ±9.645, y = ±9.645):
+  - `Wall_Top` / `Wall_Bottom` at (0, ±9.895), size 20.29 x 0.5.
+  - `Wall_Left` / `Wall_Right` at (±9.895, 0), size 0.5 x 20.29.
+  - Sized like the BodySling arena walls: BoxCollider2D size and `Visual` scale set to the same values.
+- **GluePuddle_Left** / **GluePuddle_Right** — [GluePuddle.prefab](#glue-puddle-gluepuddleprefab) instances with prefab defaults at (-4.8225, 0) and (4.8225, 0): the 1/4 and 3/4 points across the arena (±19.29 / 4), placed after `Level` under `--- Level ---`.
+- **BodySlingEnemySpawner** — `arenaSize` (19.29, 19.29), all other values default.
+- Camera unchanged (orthographic size 11.43); the square fits inside the view.
 
 ### Player (BodySlingPlayer.prefab)
 
