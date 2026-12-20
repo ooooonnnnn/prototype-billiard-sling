@@ -162,15 +162,57 @@ namespace BilliardSling.Tests
                 Assert.AreEqual(EnemyState.Stagger, enemy.State);
                 Assert.Greater(endSpeed, 0f, "keeps its speed after the flight");
 
-                int staggerFrames = Mathf.CeilToInt(0.45f / FrameTime);
-                yield return Frames(staggerFrames - 1);
-                Assert.AreEqual(EnemyState.Stagger, enemy.State);
-                Assert.AreEqual(endSpeed * Mathf.Pow(StepRatio, staggerFrames - 1), enemy.Velocity.x, 0.02f, "drifts, damped");
-                Debug.Log($"  drifted {enemy.Position.x - Origin.x - distance:F3} more during the stagger");
-                yield return Frames(2);
-                Assert.AreEqual(EnemyState.Wander, enemy.State);
+                // Coasts (damped, no steering) until it is down to walk speed (0 here) + 0.25, then 0.45 s more.
+                yield return CoastUntilWalking(enemy, 0f);
+                Debug.Log($"  drifted {enemy.Position.x - Origin.x - distance:F3} more before walking");
                 Object.DestroyImmediate(enemy.gameObject);
             }
+        }
+
+        /// <summary>
+        /// Follows a staggered enemy until it walks: every step only damped, walking resumes 0.45 s after
+        /// the speed fell to <paramref name="walkSpeed"/> + 0.25 (AI paused while fast).
+        /// </summary>
+        private static IEnumerator CoastUntilWalking(BodySlingEnemy enemy, float walkSpeed)
+        {
+            const float threshold = 0.25f;
+            int slowFrames = 0;
+            float speed = enemy.Velocity.magnitude;
+            Vector2 last = enemy.Velocity;
+            for (int i = 0; i < 1000 && enemy.State == EnemyState.Stagger; i++)
+            {
+                yield return null;
+                if (enemy.State != EnemyState.Stagger)
+                    break;
+                Assert.AreEqual(speed * StepRatio, enemy.Velocity.magnitude, 0.01f, "coasts, damped");
+                Assert.AreEqual(0f, Vector2.Angle(last, enemy.Velocity), 0.5f, "no steering");
+                speed = enemy.Velocity.magnitude;
+                last = enemy.Velocity;
+                if (speed <= walkSpeed + threshold)
+                    slowFrames++;
+            }
+            Assert.AreEqual(EnemyState.Wander, enemy.State);
+            Assert.LessOrEqual(speed, walkSpeed + threshold, "walks again only at walk speed");
+            Assert.AreEqual(0.45f, slowFrames * FrameTime, 1.5f * FrameTime, "then the stagger time");
+        }
+
+        [UnityTest]
+        public IEnumerator CappedFlight_CoastsDownToWalkSpeed_ThenWalksOnWithoutAJump()
+        {
+            BodySlingEnemy enemy = Spawn(Vector2.zero, wander: true);
+            enemy.HitByBody(Vector2.right, 43.572f, 0f);
+            for (int i = 0; i < 300 && enemy.State == EnemyState.Launched; i++)
+                yield return null;
+            Assert.AreEqual(EnemyState.Stagger, enemy.State);
+            Assert.Greater(enemy.Velocity.magnitude, 1.571f + 0.25f, "the 3.8 s cap ended the flight while fast");
+
+            yield return CoastUntilWalking(enemy, 1.571f);
+            Vector2 before = enemy.Velocity;
+            yield return null;
+            Vector2 change = enemy.Velocity - before;
+            Debug.Log($"walks again: {before} -> {enemy.Velocity} (change {change.magnitude:F3})");
+            Assert.LessOrEqual(change.magnitude, 0.25f, "walks on in the drift's direction, no jump");
+            Assert.AreEqual(1.571f, enemy.Velocity.magnitude, 0.01f);
         }
 
         [UnityTest]

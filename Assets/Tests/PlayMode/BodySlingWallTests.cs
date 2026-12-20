@@ -154,7 +154,8 @@ namespace BilliardSling.Tests
             Assert.AreEqual(0, bounces);
             Assert.AreEqual(240f, HealthOf(enemy), 0.001f);
 
-            yield return Frames(40); // stagger (drifting on), then walking again, past the wall
+            for (int i = 0; i < 1000 && enemy.State != EnemyState.Wander; i++)
+                yield return null; // coasting, then the stagger, then walking again, past the wall
             Assert.AreEqual(EnemyState.Wander, enemy.State);
             Assert.GreaterOrEqual(enemy.Position.x - Origin.x, expected, "past the wall, not pushed back");
         }

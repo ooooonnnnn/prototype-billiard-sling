@@ -27,6 +27,12 @@ namespace BilliardSling
         private const string PlayerTag = "Player";
         private const float WanderDelayAfterStagger = 0.2f;
 
+        /// <summary>
+        /// AI paused while fast (the Level01 enemy's rule, <see cref="Enemy.FastSpeedTolerance"/>): a staggered
+        /// enemy faster than wanderSpeed + this only coasts, and its stagger time starts once it is slower.
+        /// </summary>
+        public const float FastSpeedTolerance = Enemy.FastSpeedTolerance;
+
         private static readonly List<BodySlingEnemy> active = new List<BodySlingEnemy>();
         private static Transform player;
         private static float lastSharedStepTime = -1f;
@@ -202,11 +208,10 @@ namespace BilliardSling
                     StepWander(dt);
                     break;
                 case EnemyState.Stagger: // no steering: it keeps any speed it has, the damping slows it
-                    if (stateTime >= staggerDuration)
-                    {
-                        SetState(EnemyState.Wander);
-                        wanderTimer = WanderDelayAfterStagger;
-                    }
+                    if (body.linearVelocity.magnitude > settings.wanderSpeed + FastSpeedTolerance)
+                        stateTime = 0f; // still coasting: the stagger counts from walking speed on
+                    else if (stateTime >= staggerDuration)
+                        ResumeWalking();
                     break;
             }
         }
@@ -245,18 +250,38 @@ namespace BilliardSling
             body.linearVelocity = velocity * (1f + dt * body.linearDamping);
         }
 
+        /// <summary>After a stagger: a drifting enemy walks on in the direction it drifts (no velocity jump).</summary>
+        private void ResumeWalking()
+        {
+            SetState(EnemyState.Wander);
+            Vector2 velocity = body.linearVelocity;
+            if (velocity.sqrMagnitude < 0.01f)
+            {
+                wanderTimer = WanderDelayAfterStagger;
+                return;
+            }
+            PickWanderPoint();
+            float distance = Random.Range(settings.wanderDistance.x, settings.wanderDistance.y);
+            wanderPoint = ClampToArena(Position + velocity.normalized * distance);
+        }
+
         private void PickWanderPoint()
         {
             float angle = Random.Range(0f, 2f * Mathf.PI);
             float distance = Random.Range(settings.wanderDistance.x, settings.wanderDistance.y);
-            wanderPoint = Position + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * distance;
+            wanderPoint = ClampToArena(Position + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * distance);
+            wanderTimer = Random.Range(settings.wanderInterval.x, settings.wanderInterval.y);
+        }
+
+        private Vector2 ClampToArena(Vector2 point)
+        {
             if (arena is Rect area)
             {
                 float margin = Radius + settings.arenaMargin;
-                wanderPoint.x = Mathf.Clamp(wanderPoint.x, area.xMin + margin, area.xMax - margin);
-                wanderPoint.y = Mathf.Clamp(wanderPoint.y, area.yMin + margin, area.yMax - margin);
+                point.x = Mathf.Clamp(point.x, area.xMin + margin, area.xMax - margin);
+                point.y = Mathf.Clamp(point.y, area.yMin + margin, area.yMax - margin);
             }
-            wanderTimer = Random.Range(settings.wanderInterval.x, settings.wanderInterval.y);
+            return point;
         }
 
         private void AvoidPlayer(Vector2 toPlayer, ref Vector2 velocity)
