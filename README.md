@@ -39,6 +39,7 @@ Assets/
   Scenes/SceneMenu.unity      scene selection menu (first in the Build Settings scene list: the game starts here)
   Scenes/Level01.unity        tether level (second in the list)
   Scenes/BodySling.unity      body sling variation (third in the list)
+  Scenes/PayoffCorners.unity  body sling: square arena with a payoff hole in each corner
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Input/EscapeToMenu.cs     Esc loads the scene menu (on BaseLevelObjects/EscapeToMenu)
@@ -489,6 +490,15 @@ Same separator convention as Level01:
   - **MoneyWallet** — the scene's [money total](#money-moneydropprefab-moneywallet), read by the gold counter in BaseLevelObjects.
 
 Unlike Level01 it has no tether, slow motion, targets or grabbables, and the arena is smaller than the camera view, with empty space around the walls.
+
+### Scene: PayoffCorners
+
+`Assets/Scenes/PayoffCorners.unity`: a copy of [BodySling](#scene-bodysling) (same objects, overrides, controls and separators) without its test set, with a square arena and a [payoff hole](#payoff-hole-payoffholeprefab) in each corner.
+
+- **Level** — `Wall_Top` / `Wall_Bottom` at (0, ±9.895), collider size and `Visual` scale 20.29 x 0.5; `Wall_Left` / `Wall_Right` at (±9.895, 0), 0.5 x 20.29. Inner edges enclose **19.29 x 19.29** centred at the origin (BodySling's arena height).
+- **BodySlingEnemySpawner** — `arenaSize` (19.29, 19.29); everything else default.
+- **PayoffHole_TopLeft / _TopRight / _BottomLeft / _BottomRight** — PayoffHole.prefab instances with prefab defaults (radius 1), at (±8.945, ±8.945): each centre is 0.7 x radius in from both inner edges of its corner, so 81.2 % of the hole's circle lies inside the arena.
+- Spawning: the spawner only avoids colliders, and the holes have none, but spawn points stay `edgeInset` (1.43) from the edges, so the closest one to a hole, (±8.215, ±8.215), is 1.03 from its centre: enemies never spawn inside a hole. Walking enemies can wander into one.
 
 ### Player (BodySlingPlayer.prefab)
 
