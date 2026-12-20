@@ -677,7 +677,15 @@ Port of the reference's gold drops (no upgrades, combo money boost, magnet field
 
 A dark circle on the floor. Every body sling enemy (walking, flying or a flying corpse) whose centre comes within `radius` of its centre is removed (no score, no death) and tallied; the player is never affected. When the tally reaches `threshold` it pays out `payoutAmount` in `payoutPieces` drops at its centre, once, and becomes inactive (dimmer colour): objects then pass over it. Removed enemies leave `BodySlingEnemy.Active` at once and the spawner refills them as usual.
 
-Prefab: root (scale 1) with `PayoffHole` (runs after the enemies each frame); child `Visual` (Circle, sorting order -5, scaled to the radius). No collider.
+Prefab: root (scale 1) with `PayoffHole` (runs after the enemies each frame); child `Visual` (Circle, sorting order -5, scaled to the radius); child `Counter` (world-space Canvas, sorting order 10 like the score popups, so it stays readable above enemies and the player; legacy `Text`, LegacyRuntime font size 64, white, centred) with `PayoffHoleCounterText`. No collider.
+
+**Counter**: shows the tally against the threshold, e.g. "3/5", centred on the hole. UI only: `PayoffHole` keeps the logic and exposes `Tally`, `Threshold`, `IsActive`, `Radius` and the `TallyChanged` event (raised after each swallow, after the payout on the last one); `PayoffHoleCounterText` refreshes on that event. Its scale is `scalePerRadius` (0.01) x `radius`, so the text fits inside the hole at any radius. After the payout it keeps the final count ("5/5") and takes `inactiveColor` (white at alpha 0.35, like the hole's own dimmed colour).
+
+| Field (PayoffHoleCounterText) | Default | Meaning |
+|---|---|---|
+| `hole` / `text` | the parent PayoffHole / the Text on `Counter` | |
+| `scalePerRadius` | 0.01 | `Counter` scale per unit of the hole's radius |
+| `activeColor` / `inactiveColor` | white / white at alpha 0.35 | Text colour while open / after the payout |
 
 | Field (PayoffHole) | Default | Meaning |
 |---|---|---|

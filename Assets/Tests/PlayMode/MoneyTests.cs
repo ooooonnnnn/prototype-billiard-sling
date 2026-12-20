@@ -307,6 +307,54 @@ namespace BilliardSling.Tests
         }
 
         [UnityTest]
+        public IEnumerator HoleCounter_ShowsTallyOverThreshold_UpdatesAndDimsAfterPayout()
+        {
+            PayoffHole hole = CreateHole(Origin);
+            Text text = hole.GetComponentInChildren<PayoffHoleCounterText>().GetComponent<Text>();
+            Canvas canvas = text.GetComponent<Canvas>();
+            Assert.AreEqual(RenderMode.WorldSpace, canvas.renderMode);
+            Assert.Greater(canvas.sortingOrder, 2, "above the enemies");
+            Assert.AreEqual((Vector2)Origin, (Vector2)text.transform.position, "centred on the hole");
+            Assert.AreEqual("0/" + hole.Threshold, text.text);
+            Color active = text.color;
+            Assert.AreEqual(1f, active.a);
+            for (int i = 1; i < hole.Threshold; i++)
+            {
+                SpawnEnemy(Origin + new Vector2(0.2f, 0f));
+                yield return null;
+                Assert.AreEqual(i + "/" + hole.Threshold, text.text);
+                Assert.AreEqual(active, text.color);
+            }
+            SpawnEnemy(Origin + new Vector2(0.2f, 0f));
+            yield return null;
+            Assert.IsFalse(hole.IsActive);
+            Assert.AreEqual(hole.Threshold + "/" + hole.Threshold, text.text, "final count");
+            Assert.Less(text.color.a, active.a, "dimmed with the hole");
+            SpawnEnemy(Origin + new Vector2(0.2f, 0f));
+            yield return null;
+            Assert.AreEqual(hole.Threshold + "/" + hole.Threshold, text.text, "stays at the final count");
+        }
+
+        [UnityTest]
+        public IEnumerator HoleCounter_ScalesWithTheRadius()
+        {
+            PayoffHole prefab = Load<PayoffHole>("Assets/Prefabs/BodySling/PayoffHole.prefab");
+            Transform prefabCounter = prefab.GetComponentInChildren<PayoffHoleCounterText>().transform;
+            float scalePerRadius = prefabCounter.localScale.x / prefab.Radius;
+            var inactive = new GameObject("InactiveParent");
+            created.Add(inactive);
+            inactive.SetActive(false);
+            PayoffHole hole = Object.Instantiate(prefab, inactive.transform); // not awake yet
+            created.Add(hole.gameObject);
+            SetField(hole, "radius", 2f);
+            hole.transform.SetParent(null);
+            hole.transform.position = Origin;
+            yield return null;
+            Transform counter = hole.GetComponentInChildren<PayoffHoleCounterText>().transform;
+            Assert.AreEqual(2f * scalePerRadius, counter.localScale.x, 1e-5f);
+        }
+
+        [UnityTest]
         public IEnumerator Hole_SpawnerRefillsTheRemovedEnemies()
         {
             var go = new GameObject("TestSpawner");
