@@ -39,6 +39,7 @@ Assets/
   Scenes/SceneMenu.unity      scene selection menu (first in the Build Settings scene list: the game starts here)
   Scenes/Level01.unity        tether level (second in the list)
   Scenes/BodySling.unity      body sling variation (third in the list)
+  Scenes/BullseyeFunnel.unity body sling: bullseye in the right wall behind a slow wall and a funnel
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Input/EscapeToMenu.cs     Esc loads the scene menu (on BaseLevelObjects/EscapeToMenu)
@@ -489,6 +490,16 @@ Same separator convention as Level01:
   - **MoneyWallet** — the scene's [money total](#money-moneydropprefab-moneywallet), read by the gold counter in BaseLevelObjects.
 
 Unlike Level01 it has no tether, slow motion, targets or grabbables, and the arena is smaller than the camera view, with empty space around the walls.
+
+### Scene: BullseyeFunnel
+
+`Assets/Scenes/BullseyeFunnel.unity` — a copy of [BodySling](#scene-bodysling) (same BaseLevelObjects overrides, light, arena walls, player, spawner, combo counter, MoneyWallet) without its test set. Instead, under `--- Level ---` (root objects, linked prefab instances, prefab defaults except `size`):
+
+- **Bullseye** — [Bullseye.prefab](#bullseye-bullseyeprefab) at (15.735, 0), rotation 90 (upright), size 0.25 x 0.08: embedded in `Wall_Right` (inner edge x = 15.715). Its arena-facing face is at x = 15.695, 0.02 proud of the wall, so flying enemies touch it; it spans y = -0.125 .. 0.125.
+- **SlowWall** — [SlowWall.prefab](#body-sling-walls-wallprefab-slowwallprefab) at (15.0725, 0), rotation 0, size 0.25 x 3 (x = 14.9475 .. 15.1975, y = -1.5 .. 1.5). Its right face is 0.5 from the bullseye's face and 0.52 from the right wall, less than an enemy's diameter (1), so nothing that walks can get between them; flying enemies pass through it.
+- **FunnelWall_Top** / **FunnelWall_Bottom** — [Wall.prefab](#body-sling-walls-wallprefab-slowwallprefab) at (12.9555, 2.6945) rotation 45 and (12.9555, -2.6945) rotation -45, size 0.5 x 5. A funnel symmetric about y = 0, wide end toward the arena (inner corners at (11.01, ±4.29)), narrow end at the slow wall: the inner corners there are at (14.5465, ±0.75), so the aperture is 1.5 (1.5 enemy diameters), and the walls' outer corners reach x = 14.9, 0.05 left of the slow wall.
+
+An enemy launched along y ≈ 0 (centre within ±0.25 at the aperture) flies through the aperture and the slow wall and hits the bullseye. The spawner's spawn points (at least `edgeInset` 1.43 from the arena's edge, clear of walls) never fall behind the slow wall.
 
 ### Player (BodySlingPlayer.prefab)
 
