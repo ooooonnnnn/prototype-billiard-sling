@@ -28,6 +28,7 @@ Level01 (for the BodySling scene see [Scene: BodySling](#scene-bodysling)):
 | Release LMB | Reel the tether back, or throw the attached target |
 | Right mouse button | Slow motion (when "slow-mo available" is shown) |
 | Tab | Show / hide the controls guide (visible at start; while hidden, "Tab: show controls" is shown below the score) |
+| Esc | Load the scene menu (scene `SceneMenu`; in every scene with BaseLevelObjects) |
 
 HUD: the score at the top centre of the screen.
 
@@ -40,6 +41,7 @@ Assets/
   Scenes/BodySling.unity      body sling variation (third in the list)
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
+    Input/EscapeToMenu.cs     Esc loads the scene menu (on BaseLevelObjects/EscapeToMenu)
     Player/PlayerMovement.cs  cursor-following steering on the player's Rigidbody2D
     Player/PlayerQuickHit.cs  left-click AoE hit: damage, knockback, white flash, cooldown (disabled on the prefab)
     Combat/IDamageable.cs     shared contract: anything that takes damage
@@ -155,6 +157,7 @@ Root objects are grouped by empty separator objects named `--- <group> ---` (at 
 - **ScoreHUD** — canvas with the score text (top centre).
 - **SlowMotionCanvas** — canvas with the "slow-mo available" text (top right). Only the text: the `SlowMotion` logic object is not in the prefab.
 - **HUDCanvas** — Canvas (Screen Space Overlay), CanvasScaler (scale with screen size, 1920 x 1080, match 0.5); children are linked prefab instances: `PlayerSpeedText` (bottom left, see [Player speed text](#player-speed-text-playerspeedtextprefab)) `ControlsGuide` (guide top left, hint top centre, see [Controls guide](#controls-guide-controlsguideprefab)) and `GoldCounter` (top right, under the "slow-mo available" text, see [Gold counter](#gold-counter-goldcounterprefab)).
+- **EscapeToMenu** — functionality object (no UI) with the `EscapeToMenu` component: Esc (`Keyboard.current.escapeKey`) calls `LoadMenu()`, which loads the scene named `menuSceneName` (default `SceneMenu`) with `SceneManager.LoadScene` (single mode). If that scene isn't in the Build Settings list it logs a warning and loads nothing. `EscapeToMenu.LoadSceneOverride` (static, null in the game) is a test seam that receives the scene name instead of loading it. Leaving mid slow motion is safe: `SlowMotion` restores the time scale and fixed timestep when it is destroyed with the scene.
 
 To use it in a new scene: delete the scene's default Main Camera, then place one instance at the origin with scale 1. The scene still needs its own Global Light 2D, level and player (tag `Player`, which the speed text looks up). For slow motion, add an object with `SlowMotion`, set its `settings`, and point `availableIndicator` at the instance's `SlowMotionCanvas/SlowMoAvailableText`; without slow motion, deactivate `SlowMotionCanvas` on the instance, since the text is otherwise always shown.
 
@@ -462,7 +465,7 @@ A variation in which the player launches their own body, ported from the "BODY S
 
 `Assets/Scenes/BodySling.unity`, third in the Build Settings list (reached from the SceneMenu scene, or open it in the Editor).
 
-Controls: the player walks toward the cursor; hold LMB and drag back to aim, release to launch; Tab hides / shows the guide.
+Controls: the player walks toward the cursor; hold LMB and drag back to aim, release to launch; Tab hides / shows the guide; Esc loads the scene menu.
 
 Same separator convention as Level01:
 
@@ -704,7 +707,7 @@ Placement: a child of any Screen Space Overlay canvas (CanvasScaler 1920 x 1080)
 
 - `ControlsGuide` (root component): Tab (`Keyboard.current.tabKey`) calls `Toggle()`. It starts visible (`IsVisible` true). `SetVisible(bool)` / `Toggle()` set the `guide` object active while visible and the `hint` object active while hidden.
 - `Assets/Prefabs/UI/ControlsGuide.prefab` has no Canvas of its own: place it under a Screen Space Overlay canvas (CanvasScaler 1920 x 1080). Root `ControlsGuide`: RectTransform stretched over the whole canvas, `ControlsGuide` component. Children (legacy uGUI `Text`, built-in LegacyRuntime font, white, no raycast target, overflow on):
-  - `Guide` — size 30, upper-left aligned, anchored to the top-left corner at (24, -16), 600 x 240. Text: "Controls", "Mouse position: move", "Hold LMB: tether / swing", "Release LMB: reel back / throw", "RMB: slow motion", "Tab: hide this guide".
+  - `Guide` — size 30, upper-left aligned, anchored to the top-left corner at (24, -16), 600 x 240. Text: "Controls", "Mouse position: move", "Hold LMB: tether / swing", "Release LMB: reel back / throw", "RMB: slow motion", "Tab: hide this guide", "Esc: scene menu".
   - `Hint` — "Tab: show controls", size 28, upper centre aligned, anchored top centre at (0, -100), 400 x 40: just below the score text (top centre, 20 px down, 80 high). Inactive in the prefab.
 - In Level01: instance under `BaseLevelObjects/HUDCanvas`.
 
@@ -822,6 +825,13 @@ PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > Pla
 
 - starts with the guide visible and the hint hidden;
 - `Toggle()` hides the guide and shows the hint; toggling again restores both.
+
+`EscapeToMenuTests.cs` (no keyboard; scene loads go through `EscapeToMenu.LoadSceneOverride`, cleared in TearDown, so the menu scene doesn't need to exist):
+
+- BaseLevelObjects.prefab has an `EscapeToMenu` child (no Canvas) with the component, scene name `SceneMenu`;
+- `LoadMenu()` requests exactly one load of `SceneMenu`;
+- a scene name that isn't in the Build Settings list logs a warning, returns false and loads nothing;
+- in Level01 and in BodySling the BaseLevelObjects instance has `EscapeToMenu`, the `ScoreKeeper` wired to `ScoreHUD/ScoreText`, the slow-mo indicator (and Level01's `SlowMotion` points at it), and the `ControlsGuide` with its guide and hint, whose guide text includes "Esc: scene menu".
 
 `BodySlingWallTests.cs` (Wall.prefab / SlowWall.prefab with the body sling enemy and player prefabs; a fixed time per frame, reset in TearDown):
 
