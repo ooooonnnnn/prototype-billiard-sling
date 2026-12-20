@@ -189,6 +189,19 @@ namespace BilliardSling.Tests
         }
 
         [UnityTest]
+        public IEnumerator Drops_NeverCrossAThinWall()
+        {
+            CreatePlayer(Origin + new Vector2(-20f, 0f));
+            CreateWall(Origin, new Vector2(0.1f, 6f)); // x = -0.05 .. 0.05
+            for (int i = 0; i < 10; i++)
+                MoneyDrop.Spawn(DropPrefab, Origin + new Vector2(-0.3f, 0f), 6, 6);
+            yield return Frames(60);
+            Assert.AreEqual(60, MoneyDrop.Active.Count);
+            foreach (MoneyDrop drop in MoneyDrop.Active)
+                Assert.LessOrEqual(drop.transform.position.x, Origin.x - 0.05f - 0.25f + 1e-3f);
+        }
+
+        [UnityTest]
         public IEnumerator Drops_AreCollectedWithinThePickupRadius_IntoTheWallet()
         {
             MoneyWallet wallet = CreateWallet();
@@ -368,6 +381,41 @@ namespace BilliardSling.Tests
             Assert.IsFalse(bullseye.IsActive, "still off just before the cooldown ends");
             yield return Frames(4);
             Assert.IsTrue(bullseye.IsActive, "on again");
+        }
+
+        /// <summary>BullseyeFunnel's geometry: the bullseye embedded in a right wall (inner edge at Origin.x), its face 0.02 proud.</summary>
+        [UnityTest]
+        public IEnumerator Bullseye_EmbeddedInAWall_PaysOutOnTheSideTheEnemyCameFrom()
+        {
+            CreatePlayer(Origin + new Vector2(-20f, 0f));
+            BoxCollider2D wall = CreateWall(Origin + new Vector2(0.25f, 0f), new Vector2(0.5f, 12f));
+            Bullseye bullseye = CreateBullseye(Origin + new Vector2(0.02f, 0f)); // x = -0.02 .. 0.06
+            SetField(bullseye, "cooldown", 0f);
+            float[] heights = { 0f, 0.1f, -0.1f, 0.3f, -0.3f, 0.05f };
+            int hits = 0;
+            foreach (float y in heights)
+            {
+                BodySlingEnemy enemy = SpawnEnemy(Origin + new Vector2(-3f, y));
+                enemy.HitByBody(Vector2.right, 20f, 0f);
+                int before = MoneyDrop.Active.Count;
+                for (int i = 0; i < 50 && MoneyDrop.Active.Count == before; i++)
+                    yield return null;
+                Assert.Greater(MoneyDrop.Active.Count, before, $"hit at y {y}");
+                hits++;
+                Object.DestroyImmediate(enemy.gameObject);
+                yield return null;
+            }
+            yield return Frames(60);
+            Assert.AreEqual(hits * 3, MoneyDrop.Active.Count);
+            foreach (MoneyDrop drop in MoneyDrop.Active)
+            {
+                Vector2 p = drop.transform.position;
+                Assert.Less(p.x, Origin.x - 0.02f, "arena side");
+                Assert.GreaterOrEqual(Vector2.Distance(p, wall.ClosestPoint(p)), 0.25f - 1e-3f, "clear of the wall");
+                Collider2D box = bullseye.GetComponent<BoxCollider2D>();
+                Assert.GreaterOrEqual(Vector2.Distance(p, box.ClosestPoint(p)), 0.25f - 1e-3f, "clear of the bullseye");
+                Assert.Less(drop.Velocity.magnitude, 0.01f);
+            }
         }
 
         [UnityTest]

@@ -5,7 +5,8 @@ namespace BilliardSling
     /// <summary>
     /// A small solid target (body sling variation), a thin rectangle on the Obstacle layer: enemies bounce off it like
     /// off any wall and the player's flight ends on it. A flying enemy (also a flying corpse) touching
-    /// it pays out <see cref="payoutAmount"/> money in <see cref="payoutPieces"/> drops and turns it
+    /// it pays out <see cref="payoutAmount"/> money in <see cref="payoutPieces"/> drops on the enemy's side
+    /// (see <see cref="PayoutPoint"/>) and turns it
     /// off for <see cref="cooldown"/> seconds. Walking enemies and the player never pay.
     /// <see cref="Size"/> sets the root BoxCollider2D and the <c>Visual</c> scale together (like <see cref="Wall"/>).
     /// </summary>
@@ -34,6 +35,8 @@ namespace BilliardSling
 
         [Tooltip("Colour while off.")]
         [SerializeField] private Color inactiveColor = new Color(0.4f, 0.2f, 0.2f, 1f);
+
+        private const float PayoutMargin = 0.02f;
 
         private Collider2D target;
         private float offTime;
@@ -81,9 +84,26 @@ namespace BilliardSling
         {
             if (wall != target || !IsActive || enemy.State != BodySlingEnemy.EnemyState.Launched)
                 return;
-            MoneyDrop.Spawn(dropPrefab, transform.position, payoutAmount, payoutPieces);
+            MoneyDrop.Spawn(dropPrefab, PayoutPoint(enemy.Position), payoutAmount, payoutPieces);
             offTime = cooldown;
             Refresh();
+        }
+
+        /// <summary>
+        /// Where a hit from an enemy centred at <paramref name="enemyCentre"/> pays out: the point of the
+        /// collider closest to it, moved toward it by a drop's radius plus a margin, so no piece starts inside
+        /// the bullseye or a wall it is embedded in.
+        /// </summary>
+        public Vector2 PayoutPoint(Vector2 enemyCentre)
+        {
+            Collider2D box = target != null ? target : GetComponent<BoxCollider2D>();
+            Vector2 surface = box.ClosestPoint(enemyCentre);
+            Vector2 outward = enemyCentre - surface;
+            if (outward.sqrMagnitude < 1e-8f)
+                outward = enemyCentre - (Vector2)box.bounds.center;
+            outward = outward.sqrMagnitude > 1e-8f ? outward.normalized : Vector2.up;
+            float clearance = (dropPrefab != null ? dropPrefab.Radius : 0f) + PayoutMargin;
+            return surface + outward * clearance;
         }
 
         private void Refresh()
