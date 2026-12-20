@@ -17,8 +17,9 @@ namespace BilliardSling
     ///   one compound Rigidbody2D (object "GlueGroup", mass = member count) carries a copy of each
     ///   member's collider (<see cref="BodySlingGroupCollider"/>) at the member's offset; the members'
     ///   own bodies are switched off and their transforms follow. So the engine resolves every contact
-    ///   against the whole group's mass. Inert: no walking, only the linear slow-down; it flies while
-    ///   it is faster than the stop speed (after being struck), then rests where it stopped.
+    ///   against the whole group's mass. Inert: no walking; the body's linear damping (copied from the
+    ///   members' Rigidbody2D) slows it like any enemy, so a push or a hit carries over. It flies while it
+    ///   is faster than the stop speed, then rests (no steering) and drifts to a stop.
     /// - A stick replaces the impact (no damage); the merged group goes on with the momentum of both
     ///   parts (total momentum / total mass), and one Bounced event is raised if either part was flying.
     /// - The player's body hitting a member bursts the group: the compound body is removed and every member
@@ -158,6 +159,7 @@ namespace BilliardSling
         {
             internal readonly List<BodySlingEnemy> members = new List<BodySlingEnemy>();
             private float time;
+            private bool timedOut; // flight ended by maxLaunchDuration: no new flight until below the stop speed
             private int chainDepth;
             private float wallDamageReadyTime;
 
@@ -394,27 +396,27 @@ namespace BilliardSling
 
             // ---------- motion ----------
 
-            /// <summary>Linear slow-down of the whole group; starts / ends its flight by its speed.</summary>
+            /// <summary>Starts / ends the group's flight by its speed (the body's damping slows it).</summary>
             internal void Step(float dt)
             {
-                BodySlingEnemy first = members[0];
-                Vector2 velocity = Body.linearVelocity;
-                Vector2 slowed = Vector2.MoveTowards(velocity, Vector2.zero, first.VisibleDeceleration * dt);
+                float speed = Body.linearVelocity.magnitude;
+                float stopSpeed = members[0].VisibleStopSpeed;
                 if (IsFlying)
                 {
                     time += dt;
-                    if (slowed.magnitude < first.VisibleStopSpeed || time >= Settings.maxLaunchDuration)
+                    if (speed < stopSpeed || time >= Settings.maxLaunchDuration)
                     {
+                        timedOut = speed >= stopSpeed;
                         Rest();
-                        return;
                     }
                 }
-                else if (velocity.magnitude >= first.VisibleStopSpeed)
+                else if (speed < stopSpeed)
+                    timedOut = false;
+                else if (!timedOut)
                 {
                     time = 0f;
                     SetFlying();
                 }
-                Body.linearVelocity = slowed;
             }
 
             /// <summary>An impact on a member (the engine already changed the velocity): flies if fast enough.</summary>
@@ -431,6 +433,7 @@ namespace BilliardSling
             private void SetFlying()
             {
                 IsFlying = true;
+                timedOut = false;
                 foreach (BodySlingEnemy member in members)
                 {
                     member.SetState(EnemyState.Launched);
@@ -457,12 +460,10 @@ namespace BilliardSling
                     Body.linearVelocity += member.WallBounceChange(normal, speedIntoWall);
             }
 
-            /// <summary>Stops: members become inert; corpses are removed as usual.</summary>
+            /// <summary>Ends the flight (the velocity is kept): members become inert; corpses are removed as usual.</summary>
             internal void Rest()
             {
                 IsFlying = false;
-                if (Body != null)
-                    Body.linearVelocity = Vector2.zero;
                 foreach (BodySlingEnemy member in new List<BodySlingEnemy>(members))
                     if (member.health.IsDead)
                         member.Remove(); // leaves the group

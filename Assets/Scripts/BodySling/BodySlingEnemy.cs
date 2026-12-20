@@ -9,9 +9,10 @@ namespace BilliardSling
     ///
     /// Moved by Unity's 2D physics engine (dynamic Rigidbody2D, mass 1): contacts between enemies are
     /// resolved by the engine (restitution from the enemy's physics material), so momentum is
-    /// conserved. The script only drives the walking velocity, applies the reference's linear
-    /// slow-down to flying enemies, sets the wall bounce to <see cref="BodySlingEnemySettings.wallBounce"/>
-    /// and turns contacts into game events (impact tiers, damage, score, stagger, Bounced).
+    /// conserved, and the Rigidbody2D's linear damping does all the slowing down (flying, staggered,
+    /// pushed or in a group alike). The script only drives the walking velocity, sets the wall bounce
+    /// to <see cref="BodySlingEnemySettings.wallBounce"/> and turns contacts into game events
+    /// (impact tiers, damage, score, stagger, Bounced). Nothing else sets a velocity to zero.
     /// Speeds in the settings are the reference's internal speeds; the engine works in visible
     /// speeds = internal x <see cref="BodySlingEnemySettings.visibleSpeedFactor"/>.
     /// Glue (sticky enemies and stuck groups) lives in BodySlingEnemy.Glue.cs.
@@ -25,6 +26,12 @@ namespace BilliardSling
 
         private const string PlayerTag = "Player";
         private const float WanderDelayAfterStagger = 0.2f;
+
+        /// <summary>
+        /// AI paused while fast (the Level01 enemy's rule, <see cref="Enemy.FastSpeedTolerance"/>): a staggered
+        /// enemy faster than wanderSpeed + this only coasts, and its stagger time starts once it is slower.
+        /// </summary>
+        public const float FastSpeedTolerance = Enemy.FastSpeedTolerance;
 
         private static readonly List<BodySlingEnemy> active = new List<BodySlingEnemy>();
         private static Transform player;
@@ -105,7 +112,6 @@ namespace BilliardSling
         public void SetArena(Rect rect) => arena = rect;
 
         private float VisibleStopSpeed => settings.stopSpeed * settings.visibleSpeedFactor;
-        private float VisibleDeceleration => settings.deceleration * settings.visibleSpeedFactor;
 
         // Domain reload is off in this project, so statics survive between Play sessions.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -194,22 +200,18 @@ namespace BilliardSling
             switch (State)
             {
                 case EnemyState.Launched:
-                    Vector2 velocity = Vector2.MoveTowards(body.linearVelocity, Vector2.zero, VisibleDeceleration * dt);
-                    if (velocity.magnitude < VisibleStopSpeed || stateTime >= settings.maxLaunchDuration)
+                    // The damping slows it; the flight (tiers, impacts, slow walls passed) ends below the stop speed.
+                    if (body.linearVelocity.magnitude < VisibleStopSpeed || stateTime >= settings.maxLaunchDuration)
                         EndLaunch();
-                    else
-                        body.linearVelocity = velocity;
                     break;
                 case EnemyState.Wander:
                     StepWander(dt);
                     break;
-                case EnemyState.Stagger:
-                    body.linearVelocity = Vector2.zero;
-                    if (stateTime >= staggerDuration)
-                    {
-                        SetState(EnemyState.Wander);
-                        wanderTimer = WanderDelayAfterStagger;
-                    }
+                case EnemyState.Stagger: // no steering: it keeps any speed it has, the damping slows it
+                    if (body.linearVelocity.magnitude > settings.wanderSpeed + FastSpeedTolerance)
+                        stateTime = 0f; // still coasting: the stagger counts from walking speed on
+                    else if (stateTime >= staggerDuration)
+                        ResumeWalking();
                     break;
             }
         }
@@ -244,21 +246,42 @@ namespace BilliardSling
             Vector2 velocity = (wanderPoint - Position).normalized * settings.wanderSpeed;
             if (player != null)
                 AvoidPlayer((Vector2)player.position - Position, ref velocity);
-            body.linearVelocity = velocity;
+            // The engine damps the velocity during the step (v / (1 + dt x damping)): walk at the set speed.
+            body.linearVelocity = velocity * (1f + dt * body.linearDamping);
+        }
+
+        /// <summary>After a stagger: a drifting enemy walks on in the direction it drifts (no velocity jump).</summary>
+        private void ResumeWalking()
+        {
+            SetState(EnemyState.Wander);
+            Vector2 velocity = body.linearVelocity;
+            if (velocity.sqrMagnitude < 0.01f)
+            {
+                wanderTimer = WanderDelayAfterStagger;
+                return;
+            }
+            PickWanderPoint();
+            float distance = Random.Range(settings.wanderDistance.x, settings.wanderDistance.y);
+            wanderPoint = ClampToArena(Position + velocity.normalized * distance);
         }
 
         private void PickWanderPoint()
         {
             float angle = Random.Range(0f, 2f * Mathf.PI);
             float distance = Random.Range(settings.wanderDistance.x, settings.wanderDistance.y);
-            wanderPoint = Position + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * distance;
+            wanderPoint = ClampToArena(Position + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * distance);
+            wanderTimer = Random.Range(settings.wanderInterval.x, settings.wanderInterval.y);
+        }
+
+        private Vector2 ClampToArena(Vector2 point)
+        {
             if (arena is Rect area)
             {
                 float margin = Radius + settings.arenaMargin;
-                wanderPoint.x = Mathf.Clamp(wanderPoint.x, area.xMin + margin, area.xMax - margin);
-                wanderPoint.y = Mathf.Clamp(wanderPoint.y, area.yMin + margin, area.yMax - margin);
+                point.x = Mathf.Clamp(point.x, area.xMin + margin, area.xMax - margin);
+                point.y = Mathf.Clamp(point.y, area.yMin + margin, area.yMax - margin);
             }
-            wanderTimer = Random.Range(settings.wanderInterval.x, settings.wanderInterval.y);
+            return point;
         }
 
         private void AvoidPlayer(Vector2 toPlayer, ref Vector2 velocity)
@@ -288,9 +311,9 @@ namespace BilliardSling
             wallDamageReadyTime = 0f;
         }
 
+        /// <summary>Leaves the flying state, keeping its velocity (the damping finishes it).</summary>
         private void EndLaunch()
         {
-            body.linearVelocity = Vector2.zero;
             if (health.IsDead)
             {
                 Remove();
@@ -301,7 +324,7 @@ namespace BilliardSling
             staggerDuration = settings.postLaunchStagger;
         }
 
-        /// <summary>Stands still for a while, unless flying. Never shortens a stagger already running.</summary>
+        /// <summary>No steering for a while (it only drifts), unless flying. Never shortens a stagger already running.</summary>
         private void Stagger(float duration)
         {
             if (State == EnemyState.Launched || InRigidGroup)

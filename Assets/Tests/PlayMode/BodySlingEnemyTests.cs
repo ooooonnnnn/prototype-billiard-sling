@@ -18,7 +18,10 @@ namespace BilliardSling.Tests
     {
         private const string PrefabPath = "Assets/Prefabs/BodySling/BodySlingEnemy.prefab";
         private const float SpeedFactor = 0.75f;
-        private const float Deceleration = 10.902f * SpeedFactor; // visible units/s²
+        private const float Damping = 0.5f; // the prefab's Rigidbody2D linear damping
+        private const float MaxLaunchDuration = 3.8f;
+        /// <summary>The engine's damping per physics step: v / (1 + dt x damping).</summary>
+        private const float StepRatio = 1f / (1f + FrameTime * Damping);
         private const float StopSpeed = 2.5f * SpeedFactor;
         private const float MaxHealth = 240f;
         private const float FrameTime = 0.02f; // one physics step per frame
@@ -109,7 +112,7 @@ namespace BilliardSling.Tests
             Assert.AreEqual(RigidbodyType2D.Dynamic, body.bodyType);
             Assert.AreEqual(1f, body.mass);
             Assert.AreEqual(0f, body.gravityScale);
-            Assert.AreEqual(0f, body.linearDamping);
+            Assert.AreEqual(Damping, body.linearDamping, "all slowing down");
             Assert.AreEqual(RigidbodyConstraints2D.FreezeRotation, body.constraints);
             Assert.AreEqual(CollisionDetectionMode2D.Continuous, body.collisionDetectionMode);
             Assert.AreEqual(RigidbodyInterpolation2D.Interpolate, body.interpolation);
@@ -126,7 +129,7 @@ namespace BilliardSling.Tests
         // ---------- launch ----------
 
         [UnityTest]
-        public IEnumerator Launch_SlowsDownLinearly_DistanceAndDurationMatchReference()
+        public IEnumerator Launch_SlowsDownByDamping_EndsBelowStopSpeedOrAtMaxDuration_KeepsDrifting()
         {
             foreach (float internalSpeed in new[] { 19.286f, 43.572f })
             {
@@ -144,23 +147,72 @@ namespace BilliardSling.Tests
                     speeds.Add(enemy.Velocity.x);
                 }
 
-                float expectedTime = (launchSpeed - StopSpeed) / Deceleration;
-                float expectedDistance = (launchSpeed * launchSpeed - StopSpeed * StopSpeed) / (2f * Deceleration);
+                // Exponential: v(t) = v0 e^(-damping t); distance = (v0 - v) / damping.
+                float expectedTime = Mathf.Min(MaxLaunchDuration, Mathf.Log(launchSpeed / StopSpeed) / -Mathf.Log(StepRatio) * FrameTime);
+                float endSpeed = enemy.Velocity.x;
+                float expectedDistance = (launchSpeed - endSpeed) / Damping;
                 float distance = enemy.Position.x - Origin.x;
-                Debug.Log($"launch {launchSpeed:F2} u/s: distance {distance:F3} (reference {expectedDistance:F3}), " +
-                          $"time {elapsed:F2} (reference {expectedTime:F3})");
+                Debug.Log($"launch {launchSpeed:F2} u/s: flight {distance:F3} (expected {expectedDistance:F3}) in {elapsed:F2} s " +
+                          $"(expected {expectedTime:F3}), leaves the flight at {endSpeed:F2} u/s");
                 Assert.AreEqual(expectedDistance, distance, 0.03f * expectedDistance);
                 Assert.AreEqual(expectedTime, elapsed, 2f * FrameTime);
                 for (int i = 1; i < speeds.Count - 1; i++)
-                    Assert.AreEqual(Deceleration * FrameTime, speeds[i - 1] - speeds[i], 0.01f, "linear slow-down");
+                    Assert.AreEqual(StepRatio, speeds[i] / speeds[i - 1], 1e-3f, "damping");
                 Assert.AreEqual(Origin.y, enemy.Position.y, 0.001f);
                 Assert.AreEqual(EnemyState.Stagger, enemy.State);
-                Assert.AreEqual(Vector2.zero, enemy.Velocity);
+                Assert.Greater(endSpeed, 0f, "keeps its speed after the flight");
 
-                yield return Frames(Mathf.CeilToInt(0.45f / FrameTime) + 1);
-                Assert.AreEqual(EnemyState.Wander, enemy.State);
+                // Coasts (damped, no steering) until it is down to walk speed (0 here) + 0.25, then 0.45 s more.
+                yield return CoastUntilWalking(enemy, 0f);
+                Debug.Log($"  drifted {enemy.Position.x - Origin.x - distance:F3} more before walking");
                 Object.DestroyImmediate(enemy.gameObject);
             }
+        }
+
+        /// <summary>
+        /// Follows a staggered enemy until it walks: every step only damped, walking resumes 0.45 s after
+        /// the speed fell to <paramref name="walkSpeed"/> + 0.25 (AI paused while fast).
+        /// </summary>
+        private static IEnumerator CoastUntilWalking(BodySlingEnemy enemy, float walkSpeed)
+        {
+            const float threshold = 0.25f;
+            int slowFrames = 0;
+            float speed = enemy.Velocity.magnitude;
+            Vector2 last = enemy.Velocity;
+            for (int i = 0; i < 1000 && enemy.State == EnemyState.Stagger; i++)
+            {
+                yield return null;
+                if (enemy.State != EnemyState.Stagger)
+                    break;
+                Assert.AreEqual(speed * StepRatio, enemy.Velocity.magnitude, 0.01f, "coasts, damped");
+                Assert.AreEqual(0f, Vector2.Angle(last, enemy.Velocity), 0.5f, "no steering");
+                speed = enemy.Velocity.magnitude;
+                last = enemy.Velocity;
+                if (speed <= walkSpeed + threshold)
+                    slowFrames++;
+            }
+            Assert.AreEqual(EnemyState.Wander, enemy.State);
+            Assert.LessOrEqual(speed, walkSpeed + threshold, "walks again only at walk speed");
+            Assert.AreEqual(0.45f, slowFrames * FrameTime, 1.5f * FrameTime, "then the stagger time");
+        }
+
+        [UnityTest]
+        public IEnumerator CappedFlight_CoastsDownToWalkSpeed_ThenWalksOnWithoutAJump()
+        {
+            BodySlingEnemy enemy = Spawn(Vector2.zero, wander: true);
+            enemy.HitByBody(Vector2.right, 43.572f, 0f);
+            for (int i = 0; i < 300 && enemy.State == EnemyState.Launched; i++)
+                yield return null;
+            Assert.AreEqual(EnemyState.Stagger, enemy.State);
+            Assert.Greater(enemy.Velocity.magnitude, 1.571f + 0.25f, "the 3.8 s cap ended the flight while fast");
+
+            yield return CoastUntilWalking(enemy, 1.571f);
+            Vector2 before = enemy.Velocity;
+            yield return null;
+            Vector2 change = enemy.Velocity - before;
+            Debug.Log($"walks again: {before} -> {enemy.Velocity} (change {change.magnitude:F3})");
+            Assert.LessOrEqual(change.magnitude, 0.25f, "walks on in the drift's direction, no jump");
+            Assert.AreEqual(1.571f, enemy.Velocity.magnitude, 0.01f);
         }
 
         [UnityTest]
@@ -268,14 +320,17 @@ namespace BilliardSling.Tests
         {
             BodySlingEnemy attacker = Spawn(Vector2.zero);
             BodySlingEnemy target = Spawn(new Vector2(1.2f, 0f));
-            attacker.HitByBody(Vector2.right, 4f, 0f); // visible ~2.4 at contact: bump tier, it gets < the stop speed
+            attacker.HitByBody(Vector2.right, 3.2f, 0f); // visible ~2.35 at contact: bump tier, it gets < the stop speed
             for (int i = 0; i < 20 && bounces == 0; i++)
                 yield return null;
             Assert.AreEqual(1, bounces);
             Assert.AreEqual(EnemyState.Stagger, target.State);
             Assert.AreEqual(MaxHealth - 5f, HealthOf(target), 0.001f);
+            float speed = target.Velocity.x;
+            Assert.Greater(speed, 0f, "pushed by the bump");
+            Assert.Less(speed, StopSpeed);
             yield return null;
-            Assert.AreEqual(Vector2.zero, target.Velocity, "stands still");
+            Assert.AreEqual(speed * StepRatio, target.Velocity.x, 0.01f, "no steering: drifts, damped");
         }
 
         [UnityTest]
@@ -317,10 +372,10 @@ namespace BilliardSling.Tests
             Assert.AreEqual(5, gained[1].amount, "the corpse still damages others");
             Assert.AreEqual(MaxHealth - 17f, HealthOf(target), 0.001f);
 
-            for (int i = 0; i < 100 && corpse != null; i++)
+            for (int i = 0; i < 250 && corpse != null; i++)
                 yield return null;
             yield return null;
-            Assert.IsTrue(corpse == null, "removed once it stopped");
+            Assert.IsTrue(corpse == null, "removed once its flight ended");
         }
 
         [UnityTest]
