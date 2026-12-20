@@ -39,6 +39,7 @@ Assets/
   Scenes/SceneMenu.unity      scene selection menu (first in the Build Settings scene list: the game starts here)
   Scenes/Level01.unity        tether level (second in the list)
   Scenes/BodySling.unity      body sling variation (third in the list)
+  Scenes/GlueSquare.unity     body sling, square arena with two glue puddles
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Input/EscapeToMenu.cs     Esc loads the scene menu (on BaseLevelObjects/EscapeToMenu)
@@ -489,6 +490,18 @@ Same separator convention as Level01:
   - **MoneyWallet** — the scene's [money total](#money-moneydropprefab-moneywallet), read by the gold counter in BaseLevelObjects.
 
 Unlike Level01 it has no tether, slow motion, targets or grabbables, and the arena is smaller than the camera view, with empty space around the walls.
+
+### Scene: GlueSquare
+
+`Assets/Scenes/GlueSquare.unity`: a copy of the BodySling scene (same Base Level Objects instance and overrides, light, player at the origin, spawner, combo counter, MoneyWallet, separators) without its test set, with a square arena and two glue puddles.
+
+- **Level** — the four arena walls, 0.5 thick, whose inner edges enclose **19.29 x 19.29** centred at the origin (inner edges at x = ±9.645, y = ±9.645):
+  - `Wall_Top` / `Wall_Bottom` at (0, ±9.895), size 20.29 x 0.5.
+  - `Wall_Left` / `Wall_Right` at (±9.895, 0), size 0.5 x 20.29.
+  - Sized like the BodySling arena walls: BoxCollider2D size and `Visual` scale set to the same values.
+- **GluePuddle_Left** / **GluePuddle_Right** — [GluePuddle.prefab](#glue-puddle-gluepuddleprefab) instances with prefab defaults at (-4.8225, 0) and (4.8225, 0): the 1/4 and 3/4 points across the arena (±19.29 / 4), placed after `Level` under `--- Level ---`.
+- **BodySlingEnemySpawner** — `arenaSize` (19.29, 19.29), all other values default.
+- Camera unchanged (orthographic size 11.43); the square fits inside the view.
 
 ### Player (BodySlingPlayer.prefab)
 
