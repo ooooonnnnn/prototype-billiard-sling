@@ -1099,7 +1099,9 @@ PrefabInstance:
 
         Release LMB: launch
 
-        Tab: hide this guide'
+        Tab: hide this guide
+
+        Esc: scene menu'
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

@@ -167,7 +167,9 @@ MonoBehaviour:
 
     RMB: slow motion
 
-    Tab: hide this guide'
+    Tab: hide this guide
+
+    Esc: scene menu'
 --- !u!1 &5117024728568755670
 GameObject:
   m_ObjectHideFlags: 0
