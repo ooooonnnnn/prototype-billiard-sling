@@ -401,7 +401,7 @@ namespace BilliardSling.Tests
             Bullseye bullseye = CreateBullseye(Origin);
             Assert.AreEqual(LayerMask.NameToLayer("Obstacle"), bullseye.gameObject.layer);
             Assert.IsNull(bullseye.GetComponent<CircleCollider2D>());
-            Assert.AreEqual(new Vector2(0.25f, 0.08f), bullseye.GetComponent<BoxCollider2D>().size);
+            Assert.AreEqual(new Vector2(0.25f, 0.15f), bullseye.GetComponent<BoxCollider2D>().size);
 
             BodySlingEnemy enemy = SpawnEnemy(Origin + new Vector2(-3f, 0f));
             enemy.HitByBody(Vector2.right, 20f, 0f);
@@ -472,7 +472,7 @@ namespace BilliardSling.Tests
             Bullseye bullseye = CreateBullseye(Origin);
             BodySlingEnemy walker = SpawnEnemy(Origin + new Vector2(0.3f, 0f)); // overlapping its face
             yield return Frames(10);
-            Assert.GreaterOrEqual(walker.Position.x - Origin.x, 0.54f - 0.01f, "pushed out (engine contact slop)");
+            Assert.GreaterOrEqual(walker.Position.x - Origin.x, 0.575f - 0.01f, "pushed out (engine contact slop)");
             Assert.IsTrue(bullseye.IsActive);
             Assert.AreEqual(0, MoneyDrop.Active.Count);
         }
@@ -500,7 +500,7 @@ namespace BilliardSling.Tests
                 yield return null;
             }
             Assert.IsFalse(player.IsInFlight);
-            Assert.Less(player.Position.x, Origin.x + 3f - 0.54f + 0.05f, "stopped at the bullseye");
+            Assert.Less(player.Position.x, Origin.x + 3f - 0.575f + 0.05f, "stopped at the bullseye");
             Assert.Greater(player.Position.x, Origin.x + 1.5f);
             Assert.IsTrue(bullseye.IsActive);
             Assert.AreEqual(0, MoneyDrop.Active.Count);
@@ -511,8 +511,8 @@ namespace BilliardSling.Tests
         {
             Bullseye prefab = Load<Bullseye>("Assets/Prefabs/BodySling/Bullseye.prefab");
             Assert.AreEqual(Vector3.one, prefab.transform.localScale);
-            Assert.AreEqual(new Vector2(0.25f, 0.08f), prefab.Size);
-            Assert.AreEqual(new Vector3(0.25f, 0.08f, 1f), prefab.transform.Find("Visual").localScale);
+            Assert.AreEqual(new Vector2(0.25f, 0.15f), prefab.Size);
+            Assert.AreEqual(new Vector3(0.25f, 0.15f, 1f), prefab.transform.Find("Visual").localScale);
 
             Bullseye bullseye = Instantiate(prefab, Origin);
             bullseye.Size = new Vector2(0.5f, 0.1f);
