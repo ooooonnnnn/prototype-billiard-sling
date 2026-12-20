@@ -36,8 +36,12 @@ namespace BilliardSling
         [SerializeField] private Color inactiveColor = new Color(0.03f, 0.04f, 0.07f, 0.35f);
 
         public int Tally { get; private set; }
+        public int Threshold => threshold;
         public bool IsActive => Tally < threshold;
         public float Radius => radius;
+
+        /// <summary>Raised after the tally changes (after the payout, on the swallow that reaches the threshold).</summary>
+        public event System.Action TallyChanged;
 
         private void Awake() => Refresh();
 
@@ -65,10 +69,12 @@ namespace BilliardSling
             enemy.gameObject.SetActive(false);
             Destroy(enemy.gameObject);
             Tally++;
-            if (IsActive)
-                return;
-            MoneyDrop.Spawn(dropPrefab, transform.position, payoutAmount, payoutPieces);
-            Refresh();
+            if (!IsActive)
+            {
+                MoneyDrop.Spawn(dropPrefab, transform.position, payoutAmount, payoutPieces);
+                Refresh();
+            }
+            TallyChanged?.Invoke();
         }
 
         private void Refresh()
