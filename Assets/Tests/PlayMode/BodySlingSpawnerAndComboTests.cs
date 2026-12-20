@@ -157,11 +157,11 @@ namespace BilliardSling.Tests
             created.Add(enemy.gameObject);
 
             BodySlingEvents.RaiseFlightStarted();
-            enemy.HitByBody(Vector2.right, 15f, 0f); // flies 1.15 s
+            enemy.HitByBody(Vector2.right, 15f, 0f); // flies 3.58 s (damped from 11.25 to the stop speed 1.875)
             BodySlingEvents.RaiseBounced();
-            yield return new WaitForSeconds(0.9f);
+            yield return new WaitForSeconds(3.3f);
             Assert.IsTrue(counter.IsChainActive);
-            yield return new WaitForSeconds(0.4f);
+            yield return new WaitForSeconds(0.6f);
             Assert.IsFalse(counter.IsChainActive);
             Assert.IsTrue(counter.IsVisible);
 

@@ -21,7 +21,9 @@ namespace BilliardSling.Tests
         private const string PlayerPath = "Assets/Prefabs/BodySling/BodySlingPlayer.prefab";
         private const float FrameTime = 0.02f;
         private const float SpeedFactor = 0.75f;
-        private const float Deceleration = 10.902f * SpeedFactor; // visible units/s²
+        private const float Damping = 0.5f; // the enemy prefab's Rigidbody2D linear damping (copied to group bodies)
+        /// <summary>The engine's damping per physics step: v / (1 + dt x damping).</summary>
+        private const float StepRatio = 1f / (1f + FrameTime * Damping);
         private const float MaxHealth = 240f;
 
         private static readonly Vector2 Origin = new Vector2(1000f, 1000f);
@@ -315,11 +317,11 @@ namespace BilliardSling.Tests
             for (int i = 0; i < 200 && group.IsFlying; i++)
                 yield return null;
             Assert.IsFalse(group.IsFlying);
-            Vector2 restPosition = pair[0].Position;
+            Vector2 restVelocity = group.Velocity;
             yield return Frames(60);
             Assert.AreEqual(EnemyState.Stuck, pair[0].State);
             Assert.AreEqual(EnemyState.Stuck, pair[1].State);
-            Assert.AreEqual(0f, Vector2.Distance(restPosition, pair[0].Position), 0.001f, "stays where it stopped");
+            Assert.AreEqual(restVelocity.x * Mathf.Pow(StepRatio, 60), group.Velocity.x, 0.02f, "inert: drifts on, damped");
             Assert.AreEqual(offset.y, (pair[1].Position - pair[0].Position).y, 0.02f);
         }
 
@@ -417,7 +419,7 @@ namespace BilliardSling.Tests
             float speed = group.Velocity.x;
             yield return Frames(10);
             Assert.IsTrue(group.IsFlying);
-            Assert.AreEqual(speed - Deceleration * 10f * FrameTime, group.Velocity.x, 0.1f);
+            Assert.AreEqual(speed * Mathf.Pow(StepRatio, 10), group.Velocity.x, 0.05f, "damped");
             Assert.AreEqual(0.999f, Vector2.Distance(flyer.Position, sticky.Position), 0.05f, "stuck together");
         }
 
@@ -585,7 +587,7 @@ namespace BilliardSling.Tests
             Assert.IsTrue(puddle.transform.Find("Visual").gameObject.activeSelf);
         }
 
-        // ---------- sliding (a group carries its momentum like a single enemy) ----------
+        // ---------- sliding (a group carries its momentum like a single enemy; damping slows both) ----------
 
         private const float StopSpeed = 2.5f * SpeedFactor; // visible
 
@@ -608,7 +610,7 @@ namespace BilliardSling.Tests
         private static bool Moving(BodySlingEnemy enemy) =>
             enemy.Group != null && enemy.Group.IsRigid ? enemy.Group.IsFlying : enemy.State == EnemyState.Launched;
 
-        /// <summary>Follows the slide of <paramref name="enemy"/> (alone or its group) until it stops: distance, seconds.</summary>
+        /// <summary>Follows the flight of <paramref name="enemy"/> (alone or its group) until it ends: distance, seconds, end speed.</summary>
         private static IEnumerator Slide(BodySlingEnemy enemy, float[] result)
         {
             Vector2 start = enemy.Position;
@@ -618,51 +620,68 @@ namespace BilliardSling.Tests
                 yield return null;
                 time += FrameTime;
             }
-            Assert.IsFalse(Moving(enemy), "stopped");
+            Assert.IsFalse(Moving(enemy), "the flight ended");
             result[0] = Vector2.Distance(start, enemy.Position);
             result[1] = time;
+            result[2] = enemy.Velocity.magnitude;
         }
 
-        /// <summary>Distance of the reference slow-down from <paramref name="speed"/> down to the stop speed.</summary>
-        private static float SlideDistance(float speed) => (speed * speed - StopSpeed * StopSpeed) / (2f * Deceleration);
+        /// <summary>Distance of the damped slide from <paramref name="speed"/> down to <paramref name="end"/>.</summary>
+        private static float SlideDistance(float speed, float end) => (speed - end) / Damping;
+
+        /// <summary>Seconds of the damped slide from <paramref name="speed"/> down to <paramref name="end"/>.</summary>
+        private static float SlideTime(float speed, float end) => Mathf.Log(speed / end) / -Mathf.Log(StepRatio) * FrameTime;
+
+        /// <summary>Speeds read over <paramref name="frames"/> frames: each is the last one x the damping ratio.</summary>
+        private static IEnumerator AssertDamped(BodySlingEnemy enemy, int frames, string message)
+        {
+            float speed = enemy.Velocity.magnitude;
+            for (int i = 0; i < frames; i++)
+            {
+                yield return null;
+                Assert.AreEqual(speed * StepRatio, enemy.Velocity.magnitude, 0.01f, message);
+                speed = enemy.Velocity.magnitude;
+            }
+        }
 
         [UnityTest]
         public IEnumerator GroupsOf2And3_GivenASpeed_SlideTheSameDistanceAndTimeAsOneEnemy()
         {
-            const float speed = 15f; // visible
-            var reference = new float[2];
+            const float speed = 10f; // visible; reaches the stop speed before maxLaunchDuration
+            var reference = new float[3];
             var single = new List<BodySlingEnemy>();
             yield return Line(1, Vector2.zero, single);
             single[0].HitByBody(Vector2.right, speed / SpeedFactor, 0f);
             yield return Slide(single[0], reference);
             Debug.Log($"single from {speed}: {reference[0]:F2} in {reference[1]:F2} s");
-            Assert.AreEqual(SlideDistance(speed), reference[0], 0.05f * reference[0], "the reference slow-down");
+            Assert.AreEqual(SlideDistance(speed, reference[2]), reference[0], 0.03f * reference[0], "damped");
+            Assert.AreEqual(SlideTime(speed, StopSpeed), reference[1], 2f * FrameTime);
 
             for (int count = 2; count <= 3; count++)
             {
                 var line = new List<BodySlingEnemy>();
                 yield return Line(count, new Vector2(0f, 10f * count), line);
                 Assert.AreEqual(count, line[0].Mass);
+                Assert.AreEqual(Damping, line[0].Group.Body.linearDamping, "the members' damping");
                 line[0].Group.Body.linearVelocity = Vector2.right * speed;
-                var slide = new float[2];
+                var slide = new float[3];
                 yield return Slide(line[0], slide);
                 Debug.Log($"group of {count} from {speed}: {slide[0]:F2} in {slide[1]:F2} s");
                 Assert.AreEqual(reference[0], slide[0], 0.03f * reference[0], $"group of {count}: distance");
                 Assert.AreEqual(reference[1], slide[1], 0.03f * reference[1] + FrameTime, $"group of {count}: time");
-                Assert.AreEqual(EnemyState.Stuck, line[0].State, "rests where it stopped");
-                Vector2 rest = line[0].Position;
-                yield return Frames(30);
-                Assert.AreEqual(0f, Vector2.Distance(rest, line[0].Position), 0.001f, "inert: doesn't walk off");
+                Assert.AreEqual(EnemyState.Stuck, line[0].State, "rests (inert)");
+                Assert.Greater(slide[2], 0f, "keeps its speed after the flight");
+                yield return AssertDamped(line[0], 30, "inert: drifts on, damped, no walking");
             }
         }
 
         [UnityTest]
-        public IEnumerator GroupHitByAFlyingEnemy_MovesOffWithTheMomentumSpeed_ThenSlidesWithTheReferenceSlowDown()
+        public IEnumerator GroupHitByAFlyingEnemy_MovesOffWithTheMomentumSpeed_ThenSlidesDamped()
         {
             var line = new List<BodySlingEnemy>();
             yield return Line(2, new Vector2(4f, 0f), line); // full: no sticking
             BodySlingEnemy attacker = Spawn(new Vector2(0f, 0.4995f)); // head-on at the pair's centre
-            attacker.HitByBody(Vector2.right, 30f, 0f);
+            attacker.HitByBody(Vector2.right, 20f, 0f);
             BodySlingEnemy.GlueGroup group = line[0].Group;
             float before = 0f;
             for (int i = 0; i < 50 && !group.IsFlying; i++)
@@ -672,16 +691,15 @@ namespace BilliardSling.Tests
             }
             Assert.IsTrue(group.IsFlying);
             float speed = group.Velocity.x;
-            Assert.AreEqual(1.45f / 3f * before, speed, 0.05f * speed, "(1 + e)�m1/(m1 + m2)");
+            Assert.AreEqual(1.45f / 3f * before, speed, 0.05f * speed, "(1 + e)·m1/(m1 + m2)");
             Object.DestroyImmediate(attacker.gameObject); // it follows behind and would be met again
 
-            yield return Frames(10);
-            Assert.AreEqual(speed - Deceleration * 10f * FrameTime, group.Velocity.x, 0.1f, "the reference slow-down");
-            var slide = new float[2];
+            yield return AssertDamped(line[0], 10, "damped");
+            var slide = new float[3];
             float now = group.Velocity.x;
             yield return Slide(line[0], slide);
             Debug.Log($"struck group of 2 at {speed:F2}: then slid {slide[0]:F2} from {now:F2} in {slide[1]:F2} s");
-            Assert.AreEqual(SlideDistance(now), slide[0], 0.05f * slide[0]);
+            Assert.AreEqual(SlideDistance(now, slide[2]), slide[0], 0.05f * slide[0]);
         }
 
         [UnityTest]
@@ -690,18 +708,18 @@ namespace BilliardSling.Tests
             BodySlingEnemy flyer = Spawn(Vector2.zero);
             BodySlingEnemy sticky = Spawn(new Vector2(4f, 0f));
             sticky.Glue(2, 25f); // full once stuck
-            flyer.HitByBody(Vector2.right, 30f, 0f);
+            flyer.HitByBody(Vector2.right, 20f, 0f);
             for (int i = 0; i < 50 && flyer.Group == null; i++)
                 yield return null;
             BodySlingEnemy.GlueGroup group = sticky.Group;
             Assert.AreSame(group, flyer.Group);
             Assert.IsTrue(group.IsFlying);
             float speed = group.Velocity.x;
-            var slide = new float[2];
+            var slide = new float[3];
             yield return Slide(sticky, slide);
             Debug.Log($"stuck in flight at {speed:F2}: slid {slide[0]:F2} in {slide[1]:F2} s");
-            Assert.AreEqual(SlideDistance(speed), slide[0], 0.05f * slide[0]);
-            Assert.AreEqual((speed - StopSpeed) / Deceleration, slide[1], 0.05f * slide[1] + FrameTime);
+            Assert.AreEqual(SlideDistance(speed, slide[2]), slide[0], 0.05f * slide[0]);
+            Assert.AreEqual(SlideTime(speed, StopSpeed), slide[1], 0.05f * slide[1] + FrameTime);
         }
 
         [UnityTest]
@@ -723,5 +741,63 @@ namespace BilliardSling.Tests
             Assert.AreEqual(0.65f, -group.Velocity.x / before.x, 0.05f);
             Assert.IsTrue(group.IsFlying, "slides on after the bounce");
         }
-    }
+
+        /// <summary>A walking enemy (reference walking speed) heading for a point far to the right.</summary>
+        private BodySlingEnemy Walker(Vector2 position)
+        {
+            BodySlingEnemy walker = Spawn(position);
+            FieldInfo settingsField = typeof(BodySlingEnemy).GetField("settings", BindingFlags.NonPublic | BindingFlags.Instance);
+            var walking = Object.Instantiate(stillSettings);
+            walking.wanderSpeed = 1.571f;
+            walking.wanderInterval = new Vector2(100f, 100f);
+            created.Add(walking);
+            settingsField.SetValue(walker, walking);
+            typeof(BodySlingEnemy).GetField("wanderPoint", BindingFlags.NonPublic | BindingFlags.Instance)
+                .SetValue(walker, Origin + position + new Vector2(50f, 0f));
+            typeof(BodySlingEnemy).GetField("wanderTimer", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(walker, 100f);
+            return walker;
+        }
+
+        [UnityTest]
+        public IEnumerator PushedByAWalker_GroupsAndAStandingEnemy_GlideOnDampedWhenThePushEnds()
+        {
+            for (int count = 1; count <= 3; count++)
+            {
+                var line = new List<BodySlingEnemy>();
+                Vector2 at = new Vector2(0f, 10f * count);
+                yield return Line(count, at, line);
+                if (count == 1) // a single standing (staggered, not walking) enemy
+                    typeof(BodySlingEnemy).GetMethod("Stagger", BindingFlags.NonPublic | BindingFlags.Instance)
+                        .Invoke(line[0], new object[] { 100f });
+                BodySlingEnemy walker = Walker(at + new Vector2(-1.2f, 0f));
+                yield return Frames(60);
+                float pushed = line[0].Velocity.x;
+                Assert.Greater(pushed, 0.5f, "pushed along");
+                Object.DestroyImmediate(walker.gameObject); // the push ends
+
+                Vector2 start = line[0].Position;
+                yield return AssertDamped(line[0], 100, "glides on, damped");
+                float glide = line[0].Position.x - start.x;
+                float expected = (pushed - line[0].Velocity.x) / Damping;
+                Debug.Log($"{(count == 1 ? "standing enemy" : $"group of {count}")} pushed at {pushed:F2}: " +
+                          $"glided {glide:F2} in 2 s (to {line[0].Velocity.x:F2}; all the way: {pushed / Damping:F2})");
+                Assert.AreEqual(expected, glide, 0.03f * expected);
+                if (count > 1)
+                    Assert.AreEqual(EnemyState.Stuck, line[0].State, "inert");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator GroupGivenASlowSpeed_GlidesDamped_WithoutFlying()
+        {
+            var line = new List<BodySlingEnemy>();
+            yield return Line(2, Vector2.zero, line);
+            line[0].Group.Body.linearVelocity = Vector2.right * 1.5f;
+            Vector2 start = line[0].Position;
+            yield return AssertDamped(line[0], 100, "damped");
+            Assert.IsFalse(line[0].Group.IsFlying, "slower than the stop speed: never flies");
+            float glide = line[0].Position.x - start.x;
+            Assert.AreEqual((1.5f - line[0].Velocity.x) / Damping, glide, 0.03f * glide);
+        }
+}
 }

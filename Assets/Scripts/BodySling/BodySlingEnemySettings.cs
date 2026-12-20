@@ -57,11 +57,9 @@ namespace BilliardSling
         [Header("Launch")]
         [Tooltip("Visible speed = internal speed x this.")]
         [Min(0f)] public float visibleSpeedFactor = 0.75f;
-        [Tooltip("Internal speed lost per second, units/s² (a constant force against the motion while flying or resting in a group).")]
-        [Min(0f)] public float deceleration = 10.902f;
         [Tooltip("The launch ends below this internal speed, units/s.")]
         [Min(0f)] public float stopSpeed = 2.5f;
-        [Tooltip("The launch ends after this many seconds at the latest.")]
+        [Tooltip("The launch ends after this many seconds at the latest (the enemy keeps its speed; damping slows it).")]
         [Min(0f)] public float maxLaunchDuration = 3.8f;
         [Tooltip("Seconds standing still after a launch.")]
         [Min(0f)] public float postLaunchStagger = 0.45f;

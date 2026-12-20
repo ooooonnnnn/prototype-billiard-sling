@@ -9,9 +9,10 @@ namespace BilliardSling
     ///
     /// Moved by Unity's 2D physics engine (dynamic Rigidbody2D, mass 1): contacts between enemies are
     /// resolved by the engine (restitution from the enemy's physics material), so momentum is
-    /// conserved. The script only drives the walking velocity, applies the reference's linear
-    /// slow-down to flying enemies, sets the wall bounce to <see cref="BodySlingEnemySettings.wallBounce"/>
-    /// and turns contacts into game events (impact tiers, damage, score, stagger, Bounced).
+    /// conserved, and the Rigidbody2D's linear damping does all the slowing down (flying, staggered,
+    /// pushed or in a group alike). The script only drives the walking velocity, sets the wall bounce
+    /// to <see cref="BodySlingEnemySettings.wallBounce"/> and turns contacts into game events
+    /// (impact tiers, damage, score, stagger, Bounced). Nothing else sets a velocity to zero.
     /// Speeds in the settings are the reference's internal speeds; the engine works in visible
     /// speeds = internal x <see cref="BodySlingEnemySettings.visibleSpeedFactor"/>.
     /// Glue (sticky enemies and stuck groups) lives in BodySlingEnemy.Glue.cs.
@@ -105,7 +106,6 @@ namespace BilliardSling
         public void SetArena(Rect rect) => arena = rect;
 
         private float VisibleStopSpeed => settings.stopSpeed * settings.visibleSpeedFactor;
-        private float VisibleDeceleration => settings.deceleration * settings.visibleSpeedFactor;
 
         // Domain reload is off in this project, so statics survive between Play sessions.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -194,17 +194,14 @@ namespace BilliardSling
             switch (State)
             {
                 case EnemyState.Launched:
-                    Vector2 velocity = Vector2.MoveTowards(body.linearVelocity, Vector2.zero, VisibleDeceleration * dt);
-                    if (velocity.magnitude < VisibleStopSpeed || stateTime >= settings.maxLaunchDuration)
+                    // The damping slows it; the flight (tiers, impacts, slow walls passed) ends below the stop speed.
+                    if (body.linearVelocity.magnitude < VisibleStopSpeed || stateTime >= settings.maxLaunchDuration)
                         EndLaunch();
-                    else
-                        body.linearVelocity = velocity;
                     break;
                 case EnemyState.Wander:
                     StepWander(dt);
                     break;
-                case EnemyState.Stagger:
-                    body.linearVelocity = Vector2.zero;
+                case EnemyState.Stagger: // no steering: it keeps any speed it has, the damping slows it
                     if (stateTime >= staggerDuration)
                     {
                         SetState(EnemyState.Wander);
@@ -244,7 +241,8 @@ namespace BilliardSling
             Vector2 velocity = (wanderPoint - Position).normalized * settings.wanderSpeed;
             if (player != null)
                 AvoidPlayer((Vector2)player.position - Position, ref velocity);
-            body.linearVelocity = velocity;
+            // The engine damps the velocity during the step (v / (1 + dt x damping)): walk at the set speed.
+            body.linearVelocity = velocity * (1f + dt * body.linearDamping);
         }
 
         private void PickWanderPoint()
@@ -288,9 +286,9 @@ namespace BilliardSling
             wallDamageReadyTime = 0f;
         }
 
+        /// <summary>Leaves the flying state, keeping its velocity (the damping finishes it).</summary>
         private void EndLaunch()
         {
-            body.linearVelocity = Vector2.zero;
             if (health.IsDead)
             {
                 Remove();
@@ -301,7 +299,7 @@ namespace BilliardSling
             staggerDuration = settings.postLaunchStagger;
         }
 
-        /// <summary>Stands still for a while, unless flying. Never shortens a stagger already running.</summary>
+        /// <summary>No steering for a while (it only drifts), unless flying. Never shortens a stagger already running.</summary>
         private void Stagger(float duration)
         {
             if (State == EnemyState.Launched || InRigidGroup)
