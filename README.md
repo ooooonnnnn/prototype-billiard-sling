@@ -35,8 +35,9 @@ HUD: the score at the top centre of the screen.
 
 ```
 Assets/
-  Scenes/Level01.unity        tether level (first in the Build Settings scene list)
-  Scenes/BodySling.unity      body sling variation (second in the list)
+  Scenes/SceneMenu.unity      scene selection menu (first in the Build Settings scene list: the game starts here)
+  Scenes/Level01.unity        tether level (second in the list)
+  Scenes/BodySling.unity      body sling variation (third in the list)
   Scripts/                    runtime code, assembly "BilliardSling" (namespace BilliardSling)
     Input/MouseInput.cs       the one place the mouse is read (new Input System, Mouse.current)
     Player/PlayerMovement.cs  cursor-following steering on the player's Rigidbody2D
@@ -76,6 +77,8 @@ Assets/
     UI/PlayerSpeedText.cs     bottom-left "Speed: x.x" text (player Rigidbody2D speed)
     SlowMotion/SlowMotion.cs  RMB slow motion: time scale sequence, cooldown, "available" indicator
     SlowMotion/SlowMotionSettings.cs  ScriptableObject with the slow-motion tunables
+    SceneMenu/SceneMenu.cs    scene selection menu: grid of buttons, one per scene reference
+    SceneMenu/SceneReference.cs  serializable scene reference (scene asset in the Inspector, path at runtime)
     UI/ControlsGuide.cs       Tab toggles the controls guide; shows the "Tab: show controls" hint while it is hidden
   Prefabs/Player.prefab          physics + logic on the root, sprite on child "Visual"
   Prefabs/BaseLevelObjects.prefab  camera, score keeper and all UI canvases; one instance per level
@@ -96,6 +99,7 @@ Assets/
   Prefabs/BodySling/PayoffHole.prefab      payoff hole
   Prefabs/BodySling/Bullseye.prefab        bullseye
   Prefabs/MoneyDrop.prefab       gold drop (GoldNugget sprite)
+  Prefabs/UI/SceneButton.prefab  scene menu button: flat grey Image + Button, white legacy Text label
   Prefabs/UI/GoldCounter.prefab  top-right gold counter text, for a Screen Space Overlay canvas
   Sprites/GoldNugget.png      flat two-tone gold nugget (the reference's shape), 0.64 units across
   Prefabs/BodySling/GluePuddle.prefab      glue puddle (makes enemies sticky)
@@ -108,6 +112,21 @@ Assets/
   Settings/SlowMotionSettings.asset  slow-motion tunables used by Level01
   Settings/GrabKickSettings.asset    grab-kick tunables, referenced by the Player prefab's Tether
 ```
+
+### Scene: SceneMenu
+
+`Assets/Scenes/SceneMenu.unity` — the scene selection menu; first in the Build Settings list, so the game starts here. Not a level (no BaseLevelObjects). Root objects:
+
+- **Main Camera** — orthographic, solid dark background.
+- **Canvas** — Screen Space Overlay, CanvasScaler (scale with screen size, 1920 x 1080, match 0.5), GraphicRaycaster; child **Grid**: stretched over the canvas with a 60 px margin, `GridLayoutGroup` (cells 400 x 100, spacing 40, flexible columns, middle-centre alignment), so the buttons fill rows left to right and sit centred.
+- **EventSystem** — `EventSystem` + `InputSystemUIInputModule` (default UI actions).
+- **SceneMenu** — the `SceneMenu` component.
+
+`SceneMenu` (`Assets/Scripts/SceneMenu/SceneMenu.cs`): fields `scenes` (list of `SceneReference`; set to Level01, BodySling), `grid` (the Grid), `buttonPrefab` (`SceneButton.prefab`). On `Awake` it sets `Time.timeScale` to 1 (a level may be left mid slow motion). On `Start` it instantiates one button per entry under the grid, in list order, labelled with the scene's name (file name); clicking it loads the scene (`SceneManager.LoadScene` by path). Empty entries are skipped; a scene that isn't in the build list is skipped with a console warning (the Inspector also warns on edit). To add a scene: drag it into `scenes` and add it to the Build Settings list.
+
+`SceneReference` (`Assets/Scripts/SceneMenu/SceneReference.cs`): serializable; shown in the Inspector as a plain scene-asset field. It stores the scene asset (Editor only) and its path (used at runtime); the path follows the asset when the scene is renamed or moved (refreshed on serialization).
+
+`Assets/Prefabs/UI/SceneButton.prefab`: root 400 x 100 with `Image` (flat grey 0.25) and `Button` (default colour tint); child `Label`: legacy `Text` (LegacyRuntime font, size 36, white, centred, stretched, not a raycast target).
 
 ### Scene: Level01
 
@@ -441,7 +460,7 @@ A variation in which the player launches their own body, ported from the "BODY S
 
 ### Scene: BodySling
 
-`Assets/Scenes/BodySling.unity`, second in the Build Settings list (a build starts in Level01; nothing in the game switches scenes, so open it in the Editor to play it).
+`Assets/Scenes/BodySling.unity`, third in the Build Settings list (reached from the SceneMenu scene, or open it in the Editor).
 
 Controls: the player walks toward the cursor; hold LMB and drag back to aim, release to launch; Tab hides / shows the guide.
 
@@ -692,6 +711,12 @@ Placement: a child of any Screen Space Overlay canvas (CanvasScaler 1920 x 1080)
 ## Tests
 
 PlayMode tests in `Assets/Tests/PlayMode/` (Window > General > Test Runner > PlayMode).
+
+`SceneMenuTests.cs` (loads SceneMenu):
+
+- one button per scene (Level01, BodySling) labelled with its name, under the GridLayoutGroup; time scale reset to 1 on load;
+- clicking a button loads its scene (BodySling);
+- empty, null and missing (not in the build list, with its warning) entries are skipped without errors.
 
 `PlayerMovementTests.cs`:
 
